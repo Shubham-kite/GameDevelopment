@@ -256,10 +256,10 @@ function shrine(x,z,y=0){
   }
   cone(fort,x,y+4.9,z,.06,.28,.5,0xb49252,8);
 }
-function banner(x,z,y){
+function banner(x,z,y,color=0xf09a32){
   cone(fort,x,y,z,.055,.075,4,0x6c4930,6);
   const g=new THREE.PlaneGeometry(2.6,1.3,14,5);
-  const m=mesh(fort,g,0xf09a32,x+1.3,y+3.15,z,{side:THREE.DoubleSide});
+  const m=mesh(fort,g,color,x+1.3,y+3.15,z,{side:THREE.DoubleSide});
   flags.push({mesh:m,base:g.attributes.position.array.slice()});
 }
 function house(x,z){
@@ -300,7 +300,7 @@ function buildFort(ch){
   for(let i=0;i<edge.length-1;i++)rampart(...edge[i],...edge[i+1],3.4+(i%3)*.2);
   for(const i of [1,3,5,7,8])tower(...edge[i]);
   gate();
-  banner(0,-35,0);
+  banner(0,-35,0,ch===2?0x467665:0x827251);
   if(ch===0){
     // Torna's long, irregular machis extend from the central ridge.
     spur(-29,-24,8,18);spur(28,-29,7,16);
@@ -629,20 +629,28 @@ function animateUnits(t,active){
   unitParts.forEach(p=>p.visible=active);
   if(!active)return;
   units.forEach((u,i)=>{
-    const sign=u.side?1:-1;
-    const approach=1-Math.exp(-t*1.4);
-    const x=sign*(4.2-3.5*approach+Math.floor(u.j/3)*.65+Math.sin(t*2+u.phase)*.55);
-    const z=-15.5+(u.j%3-1)*1.4+Math.cos(t*2.2+u.phase)*.55;
-    const bob=Math.abs(Math.sin(t*7+u.phase))*.045,angle=u.side?-Math.PI/2:Math.PI/2;
-    posePart(unitBody,i,x,.95+bob,z,1,1,1,angle);
-    posePart(unitHead,i,x,1.43+bob,z);
-    posePart(unitTurban,i,x,1.6+bob,z);
+    const advance=THREE.MathUtils.smoothstep(t,0,4);
+    const meet=THREE.MathUtils.smoothstep(t,2.5,5);
+    const withdraw=THREE.MathUtils.smoothstep(t,6,9);
+    const size=u.side?1-withdraw*.99:1;
+    const spread=THREE.MathUtils.smoothstep(t,2,5);
+    const x=u.side
+      ?(u.j%4-1.5)*1.6+Math.sin(t*2+u.phase)*.35
+      :(u.j%3-1)*(.65+spread*1.15)+(Math.floor(u.j/3)-1.5)*spread*.7;
+    const z=u.side
+      ?-18+(u.j%3-1)*.8+meet*2.5-withdraw*10
+      :-7.1-advance*8.1+(u.j%3-1)*(.35+spread*.5);
+    const bob=Math.abs(Math.sin(t*7+u.phase))*.045;
+    const angle=u.side?Math.PI*withdraw:Math.PI;
+    posePart(unitBody,i,x,(.95+bob)*size,z,size,size,size,angle);
+    posePart(unitHead,i,x,(1.43+bob)*size,z,size,size,size);
+    posePart(unitTurban,i,x,(1.6+bob)*size,z,size,size,size);
     for(let k=0;k<2;k++){
       const off=k?-.12:.12;
-      posePart(unitLeg,i*2+k,x,.34+bob,z+off,1,1,1,angle,Math.sin(t*7+u.phase+k*Math.PI)*.45);
+      posePart(unitLeg,i*2+k,x,(.34+bob)*size,z+off*size,size,size,size,angle,Math.sin(t*7+u.phase+k*Math.PI)*.45);
       const side=k?-.28:.28;
-      posePart(unitArm,i*2+k,x+Math.cos(angle)*side,1.0+bob,z-Math.sin(angle)*side,
-        1,1,1,angle,Math.sin(t*8+u.phase+k*Math.PI)*.85);
+      posePart(unitArm,i*2+k,x+Math.cos(angle)*side*size,(1.0+bob)*size,z-Math.sin(angle)*side*size,
+        size,size,size,angle,Math.sin(t*8+u.phase+k*Math.PI)*.85);
     }
   });
   unitParts.forEach(p=>p.instanceMatrix.needsUpdate=true);
@@ -678,6 +686,16 @@ const chapters=[
     {x:0,z:-4,label:'Fort entrance',speaker:'Shivaji Maharaj',title:'The cost of victory',text:'The Marathas regained Kondana in 1670. Tanaji Malusare lost his life in the battle. Remember him and the Mavalas who served with him.'}]}
 ];
 let chapter=0,step=0,open=false,finished=false,phase='talk',harvested=[],totalScore=0,pendingScore=0,battleTime=0,dialogKind='';
+let victoryUntil=0;
+function secureFort(){
+  for(const f of flags)f.mesh.material=mat(0xf09a32,{side:THREE.DoubleSide});
+  const card=el('chapterCard');
+  el('cardNumber').textContent=chapter===2?'FORT RECLAIMED':'FORT SECURED';
+  el('cardTitle').textContent=chapters[chapter].name;
+  el('cardSubtitle').textContent='Maratha victory';
+  card.classList.remove('play');void card.offsetWidth;card.classList.add('play');
+  victoryUntil=performance.now()+3600;
+}
 const fields=createFieldTimers(plots.length);
 let lastRegrowthSecond=-1;
 function resetFields(){fields.reset();lastRegrowthSecond=-1}
@@ -763,7 +781,7 @@ function next(){
   if(dialogKind==='talk'){phase='harvest';step=1}
   else if(dialogKind==='finish'){
     if(chapter<2){
-      chapter++;step=0;phase='talk';harvested=[];pendingScore=0;battleTime=0;resetFields();
+      chapter++;step=0;phase='talk';harvested=[];pendingScore=0;battleTime=0;victoryUntil=0;resetFields();
       player.set(0,0,23);buildFort(chapter);intro=0;heading=0;chapterCard(chapter);
     }else{
       finished=true;
@@ -776,7 +794,7 @@ function next(){
 function restart(){
   if(viewingFort)setFortView(false);
   chapter=0;step=0;open=false;finished=false;intro=0;heading=0;keys.clear();
-  phase='talk';harvested=[];totalScore=0;pendingScore=0;battleTime=0;dialogKind='';resetFields();
+  phase='talk';harvested=[];totalScore=0;pendingScore=0;battleTime=0;victoryUntil=0;dialogKind='';resetFields();
   player.set(0,0,23);el('dialog').hidden=true;el('next').textContent='Continue →';
   buildFort(0);ui();chapterCard(0);
 }
@@ -785,14 +803,14 @@ addEventListener('keydown',e=>{
   const k=keyMap[e.key]||e.key.toLowerCase();
   if(['w','a','s','d','e',' ','enter'].includes(k))e.preventDefault();
   if(open){if(!e.repeat&&['e',' ','enter'].includes(k))next();return}
-  if(['w','a','s','d'].includes(k)){if(viewingFort)setFortView(false);keys.add(k);intro=8}
+  if(['w','a','s','d'].includes(k)){if(viewingFort)setFortView(false);victoryUntil=0;keys.add(k);intro=8}
   if(!e.repeat&&['e',' '].includes(k)){if(viewingFort)setFortView(false);intro=8;interact()}
 });
 addEventListener('keyup',e=>keys.delete(keyMap[e.key]||e.key.toLowerCase()));
 addEventListener('blur',()=>keys.clear());
 el('next').onclick=next;el('restart').onclick=restart;el('interact').onclick=interact;
 document.querySelectorAll('[data-key]').forEach(b=>{
-  b.addEventListener('pointerdown',e=>{e.preventDefault();b.setPointerCapture(e.pointerId);if(viewingFort)setFortView(false);intro=8;keys.add(b.dataset.key)});
+  b.addEventListener('pointerdown',e=>{e.preventDefault();b.setPointerCapture(e.pointerId);if(viewingFort)setFortView(false);victoryUntil=0;intro=8;keys.add(b.dataset.key)});
   for(const type of ['pointerup','pointercancel','lostpointercapture'])b.addEventListener(type,()=>keys.delete(b.dataset.key));
 });
 function blocked(x,z){
@@ -825,7 +843,7 @@ function animate(){
     if(progress===1){
       pendingScore+=100;
       totalScore+=pendingScore;pendingScore=0;
-      phase='finish';step=1;sound.event('complete');ui();
+      phase='finish';step=1;sound.event('complete');secureFort();ui();
     }
   }
   animateUnits(battleTime,phase==='battle');
@@ -906,6 +924,9 @@ function animate(){
     const a=battleTime*.06;
     desired.set(14*Math.cos(a),12,2+5*Math.sin(a));
     camTarget.set(0,1,-15.5);
+  }
+  if(phase==='finish'&&performance.now()<victoryUntil&&!viewingFort&&!reducedMotion){
+    desired.set(15,19,-13);camTarget.set(0,2,-35);
   }
   if(viewingFort){
     const a=.52+(reducedMotion?0:Math.sin((performance.now()/1000-viewStart)*.09)*.34);
