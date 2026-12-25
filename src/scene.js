@@ -327,44 +327,138 @@ const beacon=new THREE.Group();scene.add(beacon);
 const gem=mesh(beacon,new THREE.OctahedronGeometry(.3),0xffc75d,0,0,0,{emissive:0xff8c21,emissiveIntensity:1});
 gem.castShadow=false;
 
+// Harvest plots use instancing so the crop rows remain inexpensive to draw.
+const plots=[{x:-12,z:21},{x:9,z:15},{x:-8,z:-1}];
+const cropGroups=[];
+for(const plot of plots){
+  const group=new THREE.Group();group.position.set(plot.x,0,plot.z);scene.add(group);cropGroups.push(group);
+  block(group,0,0,0,4.8,.025,3.4,0x806140);
+  const stalk=new THREE.InstancedMesh(new THREE.CylinderGeometry(.018,.025,.7,4),mat(0x9a9a45),96);
+  const grain=new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1,0),mat(0xd5a649),96);
+  const d=new THREE.Object3D();
+  for(let i=0;i<96;i++){
+    const x=(i%12-5.5)*.38,z=(Math.floor(i/12)-3.5)*.39,h=.9+rand()*.2;
+    d.position.set(x,.35*h,z);d.scale.set(1,h,1);d.updateMatrix();stalk.setMatrixAt(i,d.matrix);
+    d.position.y=.74*h;d.scale.set(.09,.21*h,.09);d.updateMatrix();grain.setMatrixAt(i,d.matrix);
+  }
+  stalk.castShadow=grain.castShadow=true;group.add(stalk,grain);
+}
+
+// Stylized groups represent an abstract encounter. No weapon models are used.
+const unitCount=24, unitParts=[];
+function unitPart(geometry,color,count=unitCount){
+  const m=new THREE.InstancedMesh(geometry,mat(color),count);
+  m.castShadow=true;m.visible=false;scene.add(m);unitParts.push(m);return m;
+}
+const unitBody=unitPart(new THREE.CylinderGeometry(.24,.3,.64,7),0xffffff);
+const unitHead=unitPart(new THREE.IcosahedronGeometry(.18,1),0xb98059);
+const unitTurban=unitPart(new THREE.CylinderGeometry(.17,.21,.15,8),0xffffff);
+const unitLeg=unitPart(new THREE.CylinderGeometry(.075,.065,.55,5),0xd7bd95,unitCount*2);
+const unitArm=unitPart(new THREE.CylinderGeometry(.075,.065,.43,5),0xffffff,unitCount*2);
+const unitDummy=new THREE.Object3D(), units=[];
+for(let i=0;i<unitCount;i++){
+  const side=i<12?0:1,j=i%12;
+  units.push({side,j,phase:rand()*6.28});
+  const c=new THREE.Color(side===0?0xd78a32:0x668ca0);
+  unitBody.setColorAt(i,c);unitTurban.setColorAt(i,c);
+  unitArm.setColorAt(i*2,c);unitArm.setColorAt(i*2+1,c);
+}
+function posePart(part,i,x,y,z,sx=1,sy=1,sz=1,angle=0,tilt=0){
+  unitDummy.position.set(x,y,z);unitDummy.scale.set(sx,sy,sz);
+  unitDummy.rotation.set(tilt,angle,0);unitDummy.updateMatrix();part.setMatrixAt(i,unitDummy.matrix);
+}
+function animateUnits(t,active){
+  unitParts.forEach(p=>p.visible=active);
+  if(!active)return;
+  units.forEach((u,i)=>{
+    const sign=u.side?1:-1;
+    const approach=1-Math.exp(-t*1.4);
+    const x=sign*(4.2-3.5*approach+Math.floor(u.j/3)*.65+Math.sin(t*2+u.phase)*.55);
+    const z=-1+(u.j%3-1)*1.6+Math.cos(t*2.2+u.phase)*.35;
+    const bob=Math.abs(Math.sin(t*7+u.phase))*.045,angle=u.side?-Math.PI/2:Math.PI/2;
+    posePart(unitBody,i,x,.95+bob,z,1,1,1,angle);
+    posePart(unitHead,i,x,1.43+bob,z);
+    posePart(unitTurban,i,x,1.6+bob,z);
+    for(let k=0;k<2;k++){
+      const off=k?-.12:.12;
+      posePart(unitLeg,i*2+k,x,.34+bob,z+off,1,1,1,angle,Math.sin(t*7+u.phase+k*Math.PI)*.45);
+      const side=k?-.28:.28;
+      posePart(unitArm,i*2+k,x+Math.cos(angle)*side,1.0+bob,z-Math.sin(angle)*side,
+        1,1,1,angle,Math.sin(t*8+u.phase+k*Math.PI)*.85);
+    }
+  });
+  unitParts.forEach(p=>p.instanceMatrix.needsUpdate=true);
+}
+
 const chapters=[
-  {name:'Torna',subtitle:'Chapter 1 · The first promise',scenes:[
-    {x:-10,z:14,label:'Village elder',speaker:'Village elder',title:'A promise to the village',text:'The harvest must reach our homes safely, young raja. If you take responsibility for this fort, remember the people below it.'},
-    {x:0,z:-4,label:'Fort entrance',speaker:'Shivaji Maharaj',title:'The first threshold',text:'The fort is entrusted to us. Let the stores be counted and the damaged walls restored. Our work begins today.'}]},
-  {name:'Rajgad',subtitle:'Chapter 2 · A home for Swarajya',scenes:[
-    {x:-10,z:14,label:'Master builder',speaker:'Master builder',title:'A hill called Murumbdev',text:'There is room here for a lasting seat of government. We must choose carefully where our limited resources go.'},
-    {x:0,z:-25,label:'Council courtyard',speaker:'Jijabai',title:'A capital takes shape',text:'A strong capital needs people who can govern with care. Appoint trusted stewards, and let the villages bring their petitions.'}]},
-  {name:'Kondana',subtitle:'Chapter 3 · The weight of trust',scenes:[
-    {x:-10,z:14,label:'Messenger',speaker:'Messenger',title:'Terms of transfer',text:'The governor is willing to discuss a transfer. The residents ask that their homes and livelihoods be respected.'},
-    {x:0,z:-4,label:'Fort entrance',speaker:'Shivaji Maharaj',title:'The responsibility of a fort',text:'Let the terms be honored. From Torna to Rajgad and now Kondana, we must build a Swarajya that earns the trust of its people.'}]}
+  {name:'Torna',subtitle:'Chapter 1 · 1646 · The first promise',enemy:'Adilshahi',scenes:[
+    {x:-10,z:14,label:'Baji Pasalkar',speaker:'Baji Pasalkar',title:'A promise to the village',text:'The Maval hills are ready to support Swarajya. Yesaji Kank and the Mavalas are gathering. First let us bring in the harvest and keep the villages supplied.'},
+    {x:0,z:-4,label:'Fort entrance',speaker:'Shivaji Maharaj',title:'The first threshold',text:'Torna became a foundation of Swarajya. Its people and stores are now our responsibility. Let the Mavalas see the work through.'}]},
+  {name:'Rajgad',subtitle:'Chapter 2 · 1647 · A home for Swarajya',enemy:'Adilshahi',scenes:[
+    {x:-10,z:14,label:'Master builder',speaker:'Master builder',title:'A hill called Murumbdev',text:'Shivaji Maharaj plans a capital here. The Mavalas and builders need grain, tools and a place to rest while Rajgad takes shape.'},
+    {x:0,z:-25,label:'Council courtyard',speaker:'Jijabai',title:'A capital takes shape',text:'Rajgad is becoming a seat of government. Appoint trusted stewards and let the villages bring their petitions.'}]},
+  {name:'Sinhagad',subtitle:'Chapter 3 · 1670 · The return to Kondana',enemy:'Mughal',scenes:[
+    {x:-10,z:14,label:'Tanaji Malusare',speaker:'Tanaji Malusare',title:'Return to Kondana',text:'Kondana passed to the Mughals under the 1665 Treaty of Purandar. The Mavalas gather with Tanaji for the 1670 campaign. Bring in supplies for the journey.'},
+    {x:0,z:-4,label:'Fort entrance',speaker:'Shivaji Maharaj',title:'The cost of victory',text:'The Marathas regained Kondana in 1670. Tanaji Malusare lost his life in the battle. Remember him and the Mavalas who served with him.'}]}
 ];
-let chapter=0,step=0,open=false,finished=false;
+let chapter=0,step=0,open=false,finished=false,phase='talk',harvested=[],totalScore=0,pendingScore=0,battleTime=0,dialogKind='';
 const player=V(0,0,23), keys=new Set(), camTarget=V(0,0,0), desired=V(0,0,0);
 let intro=0,walk=0,heading=0,moving=false;
-function current(){return chapters[chapter].scenes[step]}
+function current(){
+  if(phase==='talk')return chapters[chapter].scenes[0];
+  if(phase==='harvest'){
+    let best=null,dist=Infinity;
+    plots.forEach((p,i)=>{
+      const d=Math.hypot(player.x-p.x,player.z-p.z);
+      if(!harvested.includes(i)&&d<dist){best={...p,label:'Harvest field '+(i+1),index:i};dist=d}
+    });
+    return best;
+  }
+  if(phase==='ready')return {x:0,z:-2,label:'Gather the Mavalas'};
+  if(phase==='finish')return chapters[chapter].scenes[1];
+  return null;
+}
 function near(){const s=current();return s&&Math.hypot(player.x-s.x,player.z-s.z)<3.5}
 function ui(){
   const c=chapters[chapter],s=current();
   el('title').textContent=c.name;el('subtitle').textContent=c.subtitle;
-  el('objective').textContent=s?'Visit '+s.label+'. Press E nearby.':'Campaign complete.';
-  el('progress').textContent='Fort '+(chapter+1)+' / 3 · Visits '+step+' / 2';
+  const objectives={talk:'Speak with '+c.scenes[0].label+'.',harvest:'Harvest the three fields.',
+    ready:'Gather the Mavalas for the encounter.',battle:'The groups are engaged. Watch the encounter.',
+    finish:'Visit '+c.scenes[1].label+' to finish the chapter.'};
+  el('objective').textContent=finished?'Campaign complete.':objectives[phase];
+  el('progress').textContent='Fort '+(chapter+1)+' / 3 · Harvest '+harvested.length+' / 3';
+  el('score').textContent=totalScore;
+  el('pending').textContent=pendingScore?'+'+pendingScore+' pending':'';
+  el('encounter').hidden=phase!=='battle';
+  el('enemyName').textContent=c.enemy;
 }
 function show(s){
   open=true;keys.clear();el('speaker').textContent=s.speaker;el('lineTitle').textContent=s.title;
   el('line').textContent=s.text;el('dialog').hidden=false;el('next').focus();
 }
-function interact(){if(!open&&near())show(current())}
+function interact(){
+  if(open||!near())return;
+  const s=current();
+  if(phase==='harvest'){
+    harvested.push(s.index);pendingScore+=10;
+    if(harvested.length===plots.length)phase='ready';
+    ui();return;
+  }
+  if(phase==='ready'){phase='battle';battleTime=0;ui();return}
+  if(phase==='talk'||phase==='finish'){dialogKind=phase;show(s)}
+}
 function next(){
   if(!open)return;
   open=false;el('dialog').hidden=true;
   if(finished){restart();return}
-  step++;
-  if(step===2){
+  if(dialogKind==='talk'){phase='harvest';step=1}
+  else if(dialogKind==='finish'){
     if(chapter<2){
-      chapter++;step=0;player.set(0,0,23);buildFort(chapter);intro=0;heading=0;
+      chapter++;step=0;phase='talk';harvested=[];pendingScore=0;battleTime=0;
+      player.set(0,0,23);buildFort(chapter);intro=0;heading=0;
     }else{
       finished=true;
-      show({speaker:'Campaign complete',title:'The first three forts',text:'The banners of Swarajya rise over the Sahyadris. Your journey ends with the trust of the people and the work of governing ahead.'});
+      show({speaker:'Campaign complete',title:'The first three forts',text:'Your final Swarajya score is '+totalScore+' points. The harvests are gathered and all three chapter encounters are complete.'});
       el('next').textContent='Play again';
     }
   }
@@ -372,6 +466,7 @@ function next(){
 }
 function restart(){
   chapter=0;step=0;open=false;finished=false;intro=0;heading=0;keys.clear();
+  phase='talk';harvested=[];totalScore=0;pendingScore=0;battleTime=0;dialogKind='';
   player.set(0,0,23);el('dialog').hidden=true;el('next').textContent='Continue →';
   buildFort(0);ui();
 }
@@ -402,6 +497,19 @@ const offset=V(15,15,21),look=V(0,1,0);
 function animate(){
   const elapsed=clock.getDelta(),dt=Math.min(elapsed,.05),t=clock.elapsedTime;
   wind.value=t;intro+=elapsed;
+  if(phase==='battle'){
+    battleTime+=Math.min(elapsed,.25);
+    const progress=Math.min(1,battleTime/9);
+    el('marathaBar').style.width=(100-progress*25)+'%';
+    el('enemyBar').style.width=((1-progress)*100)+'%';
+    if(progress===1){
+      pendingScore+=100;
+      totalScore+=pendingScore;pendingScore=0;
+      phase='finish';step=1;ui();
+    }
+  }
+  animateUnits(battleTime,phase==='battle');
+  cropGroups.forEach((g,i)=>g.scale.y=harvested.includes(i) ? .12 : 1);
   const sx=(keys.has('d')?1:0)-(keys.has('a')?1:0);
   const sy=(keys.has('s')?1:0)-(keys.has('w')?1:0);
   const norm=Math.hypot(sx,sy)||1;
@@ -421,7 +529,7 @@ function animate(){
   hero.legs.forEach((leg,i)=>leg.rotation.x=moving?Math.sin(walk+i*Math.PI)*.42:0);
   hero.cape.rotation.z=Math.sin(t*3)*.025;
   const s=current();
-  npc.root.visible=!!s&&step===0;
+  npc.root.visible=!!s&&phase==='talk';
   if(npc.root.visible){npc.root.position.set(s.x,0,s.z);npc.root.rotation.y=.5}
   ring.visible=!!s;beacon.visible=!!s;
   if(s){

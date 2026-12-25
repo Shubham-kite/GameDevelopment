@@ -10,7 +10,10 @@ Open `index.html` in a modern browser. No installation, server or engine is requ
 
 - Move with WASD or arrow keys.
 - Follow the gold marker and press E or Space nearby to interact.
-- Continue through dialogue to advance the campaign.
+- Speak to the chapter character, then harvest all three fields.
+- Gather the Mavalas at the fort entrance. The animated encounter resolves automatically.
+- Visit the final story marker to advance to the next fort.
+- Each field earns 10 pending points and encounter completion earns 100. Points bank after both activities finish. The full campaign awards 390 points.
 - Touch controls appear on touch devices.
 - Restart resets the campaign.
 
@@ -28,4 +31,6 @@ Install Node.js, then run `npm install` and `npm run build` after changing the s
 
 For a rendering check on Windows, run `node tests/render.cjs` with Edge installed. Set `BROWSER_PATH` to use another Chromium executable and `SCREENSHOT_PATH` to choose the screenshot location.
 
-The game is a stylized prototype. Dialogue and encounters are fictional, and the order of early fort acquisitions is disputed. The forts share a procedural layout with chapter-specific structures. The game does not use Unreal Engine. The optional Claude Code plugin configuration in `.claude/settings.json` is for future Unreal development and is not needed to play.
+The campaign visits Torna and Rajgad in the 1640s, then jumps to the 1670 return to Kondana, now known as Sinhagad. The earlier forts were associated with the Adilshahi kingdom. Kondana passed to the Mughals in 1665 and was retaken in 1670 under Tanaji Malusare. See the [Maharashtra State Gazetteer](https://gazetteers.maharashtra.gov.in/cultural.maharashtra.gov.in/english/gazetteer/History%20Part/History_II/chapter_9.pdf) and [Maharashtra Tourism](https://maharashtratourism.gov.in/fort/sinhagad/).
+
+Dialogue, harvest tasks and encounters are fictional game abstractions. In particular, Rajgad's establishment was a construction project, and the staged encounters at Torna and Rajgad do not reconstruct historical battles. The forts share a procedural layout with chapter-specific structures. The game does not use Unreal Engine. The optional Claude Code plugin configuration in `.claude/settings.json` is for future Unreal development and is not needed to play.
