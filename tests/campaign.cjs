@@ -22,11 +22,14 @@ const assert=require('node:assert/strict');
               }),
               flags:(()=>{let n=0;scene.traverse(o=>{if(o.name==='fort-flag')n++});return n})()}),
             visit:()=>{const s=current();player.set(s.x,0,s.z);interact()},
+            approach:()=>{const s=current();player.set(s.x,0,s.z)},
+            position:()=>({x:player.x,z:player.z}),
             next,
             finishFlag:()=>{if(flagChangeStart)flagChangeStart=performance.now()-2500},
             shorten:()=>{if(phase==='battle')battleTime=BATTLE_DURATION-.001;
-              else if(phase==='travel')activityTime=11.999;
-              else if(phase==='march'||phase==='trainingActive')activityTime=7.999;
+              else if(phase==='travel')activityTime=TRAVEL_DURATION-.001;
+              else if(phase==='march')activityTime=MARCH_DURATION-.001;
+              else if(phase==='trainingActive')activityTime=7.999;
               else if(phase==='restActive')activityTime=4.999}
           };
         `
@@ -38,7 +41,8 @@ const assert=require('node:assert/strict');
     headless:true,args:['--enable-webgl','--use-angle=swiftshader','--enable-unsafe-swiftshader']
   });
   try{
-    const page=await browser.newPage({viewport:{width:800,height:600}});
+    const page=await browser.newPage({viewport:process.env.GAMEPLAY_SCREENSHOT
+      ?{width:1280,height:800}:{width:800,height:600}});
     const errors=[];page.on('pageerror',e=>errors.push(e.message));
     const html=fs.readFileSync('index.html','utf8').replace(/<script[^>]*><\/script>/g,'').replace(/<link[^>]*>/g,'');
     await page.setContent(html);await page.addStyleTag({path:'style.css'});
@@ -71,6 +75,10 @@ const assert=require('node:assert/strict');
       await visit();assert.equal((await state()).open,true);
       await next();assert.equal((await state()).phase,'march');
       await shorten('march');assert.equal((await state()).phase,'battle');
+      if(chapter===0&&process.env.GAMEPLAY_SCREENSHOT){
+        await page.waitForTimeout(2500);
+        await page.screenshot({path:process.env.GAMEPLAY_SCREENSHOT});
+      }
       if(chapter===0&&process.env.BATTLE_SCREENSHOT){
         await page.waitForTimeout(4000);await page.screenshot({path:process.env.BATTLE_SCREENSHOT});
       }
@@ -115,6 +123,38 @@ const assert=require('node:assert/strict');
     assert.equal(gates.size,3);
     assert.equal(final.totalScore,390);assert.equal(final.accessories,3);
     assert.equal(errors.length,0,errors.join('\n'));
+    await page.close();
+    const mobile=await browser.newPage({viewport:{width:390,height:844},isMobile:true,hasTouch:true});
+    await mobile.setContent(html);await mobile.addStyleTag({path:'style.css'});
+    await mobile.addScriptTag({content:result.outputFiles[0].text});
+    if(process.env.MOBILE_SCREENSHOT){
+      await mobile.waitForTimeout(1200);
+      await mobile.screenshot({path:process.env.MOBILE_SCREENSHOT});
+    }
+    assert.equal(await mobile.locator('#mapPanel').evaluate(e=>e.open),false);
+    for(const selector of ['#sound','#fortView','#restart','#interact','[data-key="w"]','[data-key="a"]','[data-key="s"]','[data-key="d"]']){
+      const box=await mobile.locator(selector).boundingBox();
+      assert.ok(box&&box.width>=44&&box.height>=44,'Small or missing touch target: '+selector);
+      assert.ok(box.x>=0&&box.y>=0&&box.x+box.width<=390&&box.y+box.height<=844);
+    }
+    const session=await mobile.context().newCDPSession(mobile);
+    const up=await mobile.locator('[data-key="w"]').boundingBox();
+    const before=await mobile.evaluate(()=>campaignTest.position());
+    await session.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:up.x+up.width/2,y:up.y+up.height/2}]});
+    await mobile.waitForTimeout(700);
+    await session.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+    const after=await mobile.evaluate(()=>campaignTest.position());
+    assert.ok(Math.hypot(after.x-before.x,after.z-before.z)>.01,'Touch movement did not work');
+    await mobile.locator('summary').tap();
+    await mobile.locator('#mapExpand').tap();
+    assert.equal(await mobile.locator('#mapExpand').getAttribute('aria-expanded'),'true');
+    await mobile.locator('#mapExpand').tap();
+    await mobile.evaluate(()=>campaignTest.approach());
+    await mobile.locator('#interact').tap();
+    assert.equal(await mobile.locator('#dialog').evaluate(e=>e.hidden),false);
+    await mobile.locator('#next').tap();
+    assert.equal((await mobile.evaluate(()=>campaignTest.state())).phase,'harvest');
+    await mobile.close();
     console.log('All three camp, march, encounter, training, shop, rest and departure cycles passed.');
   }finally{await browser.close()}
 })().catch(e=>{console.error(e);process.exitCode=1});

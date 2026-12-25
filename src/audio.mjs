@@ -62,7 +62,8 @@ export class Soundscape {
     if(!this.enabled)return;
     const t=this.ctx.currentTime;
     this.windGain.gain.setTargetAtTime(phase==='battle'?.24:.36,t,1);
-    if(moving&&t-this.lastStep>.43){this.rustle(.065);this.lastStep=t}
+    const stepInterval=(phase==='march'||phase==='travel') ? .54 : .43;
+    if(moving&&t-this.lastStep>stepInterval){this.rustle(.065);this.lastStep=t}
     if(t>this.nextBird){
       const p=Math.random()*1.6-.8;
       this.tone(1500,2200,.13,.045,'sine',p);

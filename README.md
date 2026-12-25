@@ -4,6 +4,8 @@ Play online at [Swarajya on GitHub Pages](https://shubham-kite.github.io/GameDev
 
 A lightweight browser story game inspired by Chhatrapati Shivaji Maharaj's early fort acquisitions. Explore a stylized 3D Sahyadri landscape across Torna, Rajgad and Kondana.
 
+![Gameplay at Torna showing the fort, opposing groups and mounted Mavalas](docs/gameplay.png)
+
 The Three.js scene includes a cinematic opening camera, animated grass and banners, drifting clouds and mist, moving characters, shadows and atmospheric mountain layers. The art is procedural and takes inspiration from the interactive landscapes of [Wayfinder](https://collection.nfb.ca/interactive/wayfinder) and the storybook presentation of [Lusion's My Little Storybook](https://exp-my-little-storybook.lusion.co/).
 
 Each fort has a different ridge outline and stone landmarks. Torna features extended machis, Rajgad includes a raised citadel and lake, and Sinhagad features steep shoulders and reservoirs. These are stylized interpretations of the sites, not surveyed reconstructions. Architectural references include Maharashtra Tourism's pages for [Torna](https://maharashtratourism.gov.in/fort/torna/), [Rajgad](https://maharashtratourism.gov.in/fort/rajgad/) and [Sinhagad](https://maharashtratourism.gov.in/fort/sinhagad/).
@@ -32,6 +34,7 @@ Open `index.html` in a modern browser. No installation, server or engine is requ
 - Each field earns 10 points and regrows two minutes after harvesting. Fields have independent real-time timers and can be harvested again while the chapter remains open.
 - Encounter completion earns 100 points. Harvest points bank when the encounter finishes, and subsequent harvests bank immediately. The campaign awards at least 390 points.
 - Touch controls appear on touch devices.
+- On mobile, use the on-screen arrows to move and **Interact** to speak, harvest or continue. Tap **Campaign map** to open it.
 - Restart resets the campaign.
 
 ## Project files

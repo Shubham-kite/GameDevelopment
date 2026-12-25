@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Swarajya — The First Three Forts</title>
 <link rel="stylesheet" href="style.css">
 </head>
@@ -20,7 +20,7 @@
 <details id="mapPanel" open><summary>Campaign map</summary><canvas id="mapCanvas" width="320" height="250" aria-label="Map showing all three forts, camps, objectives and player"></canvas><button id="mapExpand" aria-expanded="false">Expand map</button><small>● You · ◆ Camp · ✦ Objective</small></details>
 <div id="chapterCard" aria-hidden="true"><div class="eyebrow" id="cardNumber"></div><h2 id="cardTitle"></h2><p id="cardSubtitle"></p></div>
 <section id="dialog" hidden><div class="card"><div class="eyebrow" id="speaker"></div><h2 id="lineTitle"></h2><p id="line"></p><button id="next">Continue →</button></div></section>
-<div id="touch"><button data-key="w">↑</button><div><button data-key="a">←</button><button data-key="s">↓</button><button data-key="d">→</button></div><button id="interact">Interact</button></div>
+<div id="touch" aria-label="Touch controls"><button data-key="w" aria-label="Move up">↑</button><div><button data-key="a" aria-label="Move left">←</button><button data-key="s" aria-label="Move down">↓</button><button data-key="d" aria-label="Move right">→</button></div><button id="interact">Interact</button></div>
 <script src="dist/game.js"></script>
 </body>
 </html>

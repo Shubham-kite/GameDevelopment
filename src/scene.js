@@ -18,6 +18,21 @@ scene.fog = new THREE.FogExp2(0xd3b79a, .0065);
 const camera = new THREE.PerspectiveCamera(48, 1, .1, 450);
 const clock = new THREE.Clock();
 const el = id => document.getElementById(id);
+const compactUI=matchMedia('(max-width: 650px), (pointer: coarse)');
+function arrangeControls(){
+  const restart=el('restart'),footer=document.querySelector('footer');
+  if(compactUI.matches){
+    document.querySelector('header').append(restart);
+    el('mapPanel').open=false;
+    el('mapPanel').classList.remove('expanded');
+    el('mapExpand').textContent='Expand map';el('mapExpand').setAttribute('aria-expanded','false');
+  }else{
+    footer.append(restart);
+    el('mapPanel').open=true;
+  }
+}
+arrangeControls();
+compactUI.addEventListener('change',arrangeControls);
 const sound=new Soundscape();
 el('sound').onclick=async()=>{
   try{
@@ -1071,22 +1086,23 @@ function animateMarch(progress,t){
   unitParts.forEach(p=>p.visible=true);
   const curve=phase==='travel'?transferCurve:marchCurve;
   units.forEach((u,i)=>{
-    const p=Math.max(0,Math.min(1,progress-u.j*.012));
+    const delay=u.j*.009;
+    const p=Math.max(0,Math.min(1,(progress-delay)/(1-delay)));
     const pos=curve.getPointAt(p),dir=curve.getTangentAt(p);
     const angle=Math.atan2(dir.x,dir.z),side=(u.j%3-1)*.65;
     const x=pos.x+Math.cos(angle)*side,z=pos.z-Math.sin(angle)*side;
-    const size=u.side ? .001 : 1,bob=Math.abs(Math.sin(t*7+u.phase))*.035;
+    const size=u.side ? .001 : 1,bob=Math.abs(Math.sin(t*5.8+u.phase))*.035;
     posePart(unitBody,i,x,(.95+bob)*size,z,size,size,size,angle);
     posePart(unitHead,i,x,(1.43+bob)*size,z,size,size,size);
     posePart(unitTurban,i,x,(1.6+bob)*size,z,size,size,size);
     posePart(unitBelt,i,x,(.78+bob)*size,z,size,size,size,angle);
     poseShield(i,x,(1.03+bob)*size,z,angle,size);
     for(let k=0;k<2;k++){
-      posePart(unitLeg,i*2+k,x,(.34+bob)*size,z+(k?-.12:.12)*size,size,size,size,angle,Math.sin(t*7+u.phase+k*Math.PI)*.4);
+      posePart(unitLeg,i*2+k,x,(.34+bob)*size,z+(k?-.12:.12)*size,size,size,size,angle,Math.sin(t*5.8+u.phase+k*Math.PI)*.4);
       posePart(unitFoot,i*2+k,x+(k?-.12:.12)*Math.cos(angle)*size,.07*size,
         z-(k?-.12:.12)*Math.sin(angle)*size,size,size,size,angle);
       posePart(unitArm,i*2+k,x+Math.cos(angle)*(k?-.28:.28)*size,(1+bob)*size,
-        z-Math.sin(angle)*(k?-.28:.28)*size,size,size,size,angle,Math.sin(t*7+u.phase+k*Math.PI)*.3);
+        z-Math.sin(angle)*(k?-.28:.28)*size,size,size,size,angle,Math.sin(t*5.8+u.phase+k*Math.PI)*.3);
     }
   });
   unitParts.forEach(p=>p.instanceMatrix.needsUpdate=true);
@@ -1126,6 +1142,7 @@ const chapters=[
 ];
 let chapter=0,step=0,open=false,finished=false,phase='talk',harvested=[],totalScore=0,pendingScore=0,battleTime=0,dialogKind='';
 const BATTLE_DURATION=24;
+const MARCH_DURATION=10.5,TRAVEL_DURATION=15;
 let mavalaPower=60,lastRally=-4;
 let activityTime=0,marchCurve=null,transferCurve=null,coins=0,accessories=0,shopOpen=false;
 const trainingStart=new THREE.Vector3();
@@ -1350,6 +1367,7 @@ function restart(){
 const keyMap={ArrowUp:'w',ArrowDown:'s',ArrowLeft:'a',ArrowRight:'d'};
 addEventListener('keydown',e=>{
   const k=keyMap[e.key]||e.key.toLowerCase();
+  if(e.target instanceof HTMLButtonElement&&[' ','enter'].includes(k))return;
   if(el('mapPanel').classList.contains('expanded')){
     if(k==='escape'){el('mapExpand').click();return}
     if(e.target===el('mapExpand')&&[' ','enter'].includes(k))return;
@@ -1396,7 +1414,7 @@ function animate(){
   wind.value=t;intro+=elapsed;
   if(['march','travel','trainingActive','restActive'].includes(phase)){
     activityTime+=Math.min(elapsed,.25);
-    const duration=phase==='travel'?12:phase==='march'?8:phase==='trainingActive'?8:5;
+    const duration=phase==='travel'?TRAVEL_DURATION:phase==='march'?MARCH_DURATION:phase==='trainingActive'?8:5;
     el('objective').textContent=(phase==='travel'?'Traveling to the next camp':
       phase==='march'?'Walking to '+chapters[chapter].name:
       phase==='trainingActive'?'Training':'Resting')+' · '+Math.max(0,Math.ceil(duration-activityTime))+'s';
@@ -1429,7 +1447,7 @@ function animate(){
       phase='finish';step=1;sound.event('complete');secureFort();ui();
     }
   }
-  if(phase==='march'||phase==='travel')animateMarch(Math.min(1,activityTime/(phase==='travel'?12:8)),t);
+  if(phase==='march'||phase==='travel')animateMarch(Math.min(1,activityTime/(phase==='travel'?TRAVEL_DURATION:MARCH_DURATION)),t);
   else animateUnits(battleTime,phase==='battle');
   animateEncounterRiders(t,phase==='battle');
   if(phase==='trainingActive'){
@@ -1462,7 +1480,7 @@ function animate(){
   const norm=Math.hypot(sx,sy)||1;
   const dx=(sx*.8+sy*.6)/norm,dz=(-sx*.6+sy*.8)/norm;
   moving=!open&&!['march','travel','trainingActive','restActive'].includes(phase)&&(sx!==0||sy!==0);
-  sound.tick(moving,phase);
+  sound.tick(moving||phase==='march'||phase==='travel',phase);
   if(moving){
     const x=THREE.MathUtils.clamp(player.x+dx*dt*6,MAP.minX,MAP.maxX);
     const z=THREE.MathUtils.clamp(player.z+dz*dt*6,MAP.minZ,MAP.maxZ);
@@ -1474,7 +1492,7 @@ function animate(){
   }
   hero.root.position.copy(player);hero.root.rotation.y=heading;
   const walking=moving||phase==='travel'||phase==='march';
-  const stride=walking&&!moving?t*10:walk;
+  const stride=walking&&!moving?t*7.6:walk;
   hero.body.position.y=walking?Math.abs(Math.sin(stride))*.035:Math.sin(t*2)*.012;
   hero.legs.forEach((leg,i)=>leg.rotation.x=walking?Math.sin(stride+i*Math.PI)*.42:0);
   hero.arms.forEach((arm,i)=>arm.rotation.x=walking?Math.sin(stride+i*Math.PI)*.3:0);
