@@ -42,6 +42,9 @@ body.interacting #chapterCard{visibility:hidden}
 body.training-session header,body.training-session footer,body.training-session #scoreboard,
 body.training-session #powerPanel,body.training-session #mapPanel,
 body.training-session #trainingLabel,body.training-session #chapterCard{visibility:hidden}
+body.encounter-session header,body.encounter-session footer,body.encounter-session #scoreboard,
+body.encounter-session #powerPanel,body.encounter-session #mapPanel,
+body.encounter-session #trainingLabel{visibility:hidden}
 #dialog,#shop{z-index:10;background:linear-gradient(90deg,transparent 35%,#101b1740 100%);justify-items:end;padding:clamp(12px,3vw,48px)}
 #dialog .card,#shop .card{width:min(410px,42vw);max-height:90vh;overflow:auto}
 #dialog .card p,#shop .card p{font-size:17px;line-height:1.45}

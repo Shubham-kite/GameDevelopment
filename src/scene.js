@@ -767,6 +767,8 @@ function mountedMavala(coat,cloth){
     oval(body,side*.34,1.13,.2,.085,.07,.16,0x624832);
     const arm=oval(body,side*.27,1.88,.08,.085,.25,.085,cloth);arm.rotation.x=-.6;
   }
+  oval(body,-.34,1.86,-.14,.065,.24,.23,0x785337);
+  oval(body,-.40,1.86,-.14,.045,.075,.075,0xb99a5c);
   return {root,body,legs,tail};
 }
 const riders=[
@@ -774,6 +776,28 @@ const riders=[
   mountedMavala(0x554033,0xc77a2e),
   mountedMavala(0xb49b78,0xe0a044)
 ];
+// Mounted groups used only in the chapter encounter scenes.
+const encounterRiders=[
+  mountedMavala(0x916043,0xd98a30),
+  mountedMavala(0x554033,0xc77a2e),
+  mountedMavala(0xb49b78,0xe0a044),
+  mountedMavala(0x705344,0x668ca0)
+];
+encounterRiders.forEach(r=>r.root.visible=false);
+function animateEncounterRiders(t,active){
+  encounterRiders.forEach((r,i)=>{
+    r.root.visible=active;
+    if(!active)return;
+    const center=chapter===0?0:-15;
+    const side=i%2?1:-1, lane=Math.floor(i/2);
+    const a=t*.65+i*1.8;
+    r.root.position.set(side*(7.5+lane*2)+Math.sin(a)*.8,0,center+Math.cos(a)*3);
+    r.root.rotation.y=Math.atan2(Math.cos(a)*.8,-Math.sin(a)*3);
+    r.body.position.y=Math.abs(Math.sin(t*5+i))*.045;
+    r.legs.forEach((leg,j)=>leg.rotation.x=Math.sin(t*5+j*2.1+i)*.3);
+    r.tail.rotation.z=Math.sin(t*2+i)*.15;
+  });
+}
 const roamers=Array.from({length:5},()=>character(false));
 const trainees=Array.from({length:3},()=>character(false));
 const campers=Array.from({length:3},()=>character(false));
@@ -847,6 +871,16 @@ const unitLeg=unitPart(new THREE.CylinderGeometry(.075,.065,.55,5),0xd7bd95,unit
 const unitArm=unitPart(new THREE.CylinderGeometry(.075,.065,.43,5),0xffffff,unitCount*2);
 const unitFoot=unitPart(new THREE.BoxGeometry(.15,.12,.29),0x604733,unitCount*2);
 const unitBelt=unitPart(new THREE.CylinderGeometry(.265,.28,.1,7),0x795332);
+// Round decorative shields carried by the visible groups.
+const unitShield=unitPart(new THREE.SphereGeometry(1,12,8),0x785337);
+const unitBoss=unitPart(new THREE.SphereGeometry(1,8,6),0xb99a5c);
+function poseShield(i,x,y,z,angle,size){
+  const sx=x-Math.cos(angle)*.36*size+Math.sin(angle)*.12*size;
+  const sz=z+Math.sin(angle)*.36*size+Math.cos(angle)*.12*size;
+  posePart(unitShield,i,sx,y,sz,.24*size,.27*size,.075*size,angle);
+  posePart(unitBoss,i,sx+Math.sin(angle)*.065*size,y,sz+Math.cos(angle)*.065*size,
+    .085*size,.085*size,.055*size,angle);
+}
 const unitDummy=new THREE.Object3D(), units=[];
 for(let i=0;i<unitCount;i++){
   const side=i<12?0:1,j=i%12;
@@ -886,6 +920,7 @@ function animateUnits(elapsed,active){
     posePart(unitHead,i,x,(1.43+bob)*size,z,size,size,size);
     posePart(unitTurban,i,x,(1.6+bob)*size,z,size,size,size);
     posePart(unitBelt,i,x,(.78+bob)*size,z,size,size,size,angle);
+    poseShield(i,x,(1.03+bob)*size,z,angle,size);
     for(let k=0;k<2;k++){
       const off=(k?-.13:.13)*size,step=Math.sin(elapsed*7+u.phase+k*Math.PI)*.12*size;
       const lx=x+Math.cos(angle)*off,lz=z-Math.sin(angle)*off;
@@ -910,6 +945,7 @@ function animateMarch(progress,t){
     posePart(unitHead,i,x,(1.43+bob)*size,z,size,size,size);
     posePart(unitTurban,i,x,(1.6+bob)*size,z,size,size,size);
     posePart(unitBelt,i,x,(.78+bob)*size,z,size,size,size,angle);
+    poseShield(i,x,(1.03+bob)*size,z,angle,size);
     for(let k=0;k<2;k++){
       posePart(unitLeg,i*2+k,x,(.34+bob)*size,z+(k?-.12:.12)*size,size,size,size,angle,Math.sin(t*7+u.phase+k*Math.PI)*.4);
       posePart(unitFoot,i*2+k,x+(k?-.12:.12)*Math.cos(angle)*size,.07*size,
@@ -1229,6 +1265,7 @@ function animate(){
   }
   if(phase==='march')animateMarch(Math.min(1,activityTime/8),t);
   else animateUnits(battleTime,phase==='battle');
+  animateEncounterRiders(t,phase==='battle');
   if(phase==='trainingActive'){
     const [x,z]=sites[chapter].pavilion;
     player.copy(trainingStart).lerp(V(x+.9,.36,z+1.1),THREE.MathUtils.smoothstep(activityTime,0,1.1));
@@ -1329,10 +1366,10 @@ function animate(){
   if(phase==='battle'&&!viewingFort){
     const a=battleTime*.06;
     if(chapter===0){
-      desired.set(6*Math.cos(a*.5),10,8+2*Math.sin(a*.5));
+      desired.set(5*Math.cos(a*.5),14,15+2*Math.sin(a*.5));
       camTarget.set(0,1,-1);
     }else{
-      desired.set(14*Math.cos(a),12,2+5*Math.sin(a));
+      desired.set(11*Math.cos(a),16,10+5*Math.sin(a));
       camTarget.set(0,1,-15.5);
     }
   }
@@ -1349,6 +1386,7 @@ function animate(){
     !(phase==='finish'&&performance.now()<victoryUntil&&!reducedMotion&&!open);
   document.body.classList.toggle('interacting',open);
   document.body.classList.toggle('training-session',phase==='trainingActive'&&!viewingFort);
+  document.body.classList.toggle('encounter-session',phase==='battle'&&!viewingFort);
   let cameraAnchor=null;
   if(playerCamera){
     cameraAnchor=player.clone().add(V(0,1.4,0));
