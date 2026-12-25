@@ -1,0 +1,464 @@
+import * as THREE from 'three';
+import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
+
+const canvas = document.getElementById('world');
+const renderer = new THREE.WebGLRenderer({canvas, antialias:true, powerPreference:'high-performance'});
+renderer.setPixelRatio(Math.min(devicePixelRatio, 1.75));
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.02;
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0xe3b58d);
+scene.fog = new THREE.FogExp2(0xd3b79a, .0065);
+const camera = new THREE.PerspectiveCamera(48, 1, .1, 450);
+const clock = new THREE.Clock();
+const el = id => document.getElementById(id);
+let seed = 17;
+function rand(){seed=(seed*1664525+1013904223)>>>0;return seed/4294967296}
+const V = (x,y,z) => new THREE.Vector3(x,y,z);
+const mats = new Map();
+function mat(color, opts={}){
+  const key=color+JSON.stringify(opts);
+  if(!mats.has(key))mats.set(key,new THREE.MeshStandardMaterial({color,roughness:.88,flatShading:true,...opts}));
+  return mats.get(key);
+}
+function mesh(parent,geo,color,x,y,z,opts={}){
+  const m=new THREE.Mesh(geo,mat(color,opts));m.position.set(x,y,z);
+  m.castShadow=true;m.receiveShadow=true;parent.add(m);return m;
+}
+const cube=new THREE.BoxGeometry(1,1,1);
+function block(p,x,y,z,w,h,d,c){
+  const m=mesh(p,cube,c,x,y+h/2,z);m.scale.set(w,h,d);return m;
+}
+function cone(p,x,y,z,r1,r2,h,c,n=7){
+  return mesh(p,new THREE.CylinderGeometry(r1,r2,h,n),c,x,y+h/2,z);
+}
+const sky = new THREE.Mesh(new THREE.SphereGeometry(300,32,18),new THREE.ShaderMaterial({
+  side:THREE.BackSide,depthWrite:false,
+  uniforms:{top:{value:new THREE.Color(0x769aa8)},horizon:{value:new THREE.Color(0xf1c294)},low:{value:new THREE.Color(0xbda688)}},
+  vertexShader:`varying vec3 dir;
+    void main(){dir=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}`,
+  fragmentShader:`uniform vec3 top;uniform vec3 horizon;uniform vec3 low;varying vec3 dir;
+    void main(){float h=normalize(dir).y;vec3 c=mix(horizon,top,smoothstep(0.0,0.75,h));
+    c=mix(c,low,1.0-smoothstep(-0.45,0.0,h));gl_FragColor=vec4(c,1.0);
+    #include <tonemapping_fragment>
+    #include <colorspace_fragment>
+    }`
+}));
+scene.add(sky);
+scene.add(new THREE.HemisphereLight(0xffe4c2,0x8196a4,1.35));
+const sun=new THREE.DirectionalLight(0xffe0ad,2.6);
+sun.position.set(-35,60,24);sun.castShadow=true;
+sun.shadow.mapSize.set(2048,2048);
+Object.assign(sun.shadow.camera,{left:-55,right:55,top:55,bottom:-55,near:1,far:180});
+sun.shadow.bias=-.0004;sun.shadow.normalBias=.05;scene.add(sun);
+const fill=new THREE.DirectionalLight(0xa6d6ff,.7);fill.position.set(30,20,-40);scene.add(fill);
+
+// Layered basalt ridges surround the playable plateau.
+const landscape=new THREE.Group();scene.add(landscape);
+const groundGeo=new THREE.PlaneGeometry(240,240,100,100);
+groundGeo.rotateX(-Math.PI/2);
+const pos=groundGeo.attributes.position, colors=[];
+const grassA=new THREE.Color(0x688943),grassB=new THREE.Color(0x9aa555),rock=new THREE.Color(0x77725d);
+for(let i=0;i<pos.count;i++){
+  const x=pos.getX(i),z=pos.getZ(i);
+  const edge=Math.max(Math.abs(x)-23,Math.abs(z+5)-44,0);
+  const wave=Math.sin(x*.13+z*.08)*Math.cos(z*.15-x*.04);
+  const y=edge===0?0:Math.min(edge*.35,9)*(wave*.65-.42)-Math.min(edge*.4,10);
+  pos.setY(i,y);
+  const c=grassA.clone().lerp(grassB,Math.max(0,Math.min(1,.45+wave*.3+rand()*.22)));
+  if(y<-8)c.lerp(rock,.55);
+  colors.push(c.r,c.g,c.b);
+}
+groundGeo.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));
+groundGeo.computeVertexNormals();
+const ground=new THREE.Mesh(groundGeo,new THREE.MeshStandardMaterial({vertexColors:true,flatShading:true,roughness:1}));
+ground.receiveShadow=true;landscape.add(ground);
+function ridge(x,z,r,h,col){
+  const verts=[],indices=[],n=11;
+  for(let j=0;j<4;j++){
+    const t=j/3;
+    for(let k=0;k<n;k++){
+      const a=k/n*Math.PI*2,rr=r*(1-t*.52)*(.78+rand()*.35);
+      verts.push(x+Math.cos(a)*rr+t*r*.13,-22+t*h+(j===0?0:rand()*h*.12),z+Math.sin(a)*rr*.78);
+    }
+  }
+  for(let j=0;j<3;j++)for(let k=0;k<n;k++){
+    const a=j*n+k,b=j*n+(k+1)%n;indices.push(a,b,a+n,b,b+n,a+n);
+  }
+  for(let k=1;k<n-1;k++)indices.push(3*n,3*n+k,3*n+k+1);
+  const g=new THREE.BufferGeometry();g.setIndex(indices);g.setAttribute('position',new THREE.Float32BufferAttribute(verts,3));g.computeVertexNormals();
+  const m=mesh(landscape,g,col,0,0,0,{side:THREE.DoubleSide});m.castShadow=false;
+}
+for(let i=0;i<44;i++){
+  const a=i/44*Math.PI*2,r=78+rand()*65;
+  ridge(Math.cos(a)*r,Math.sin(a)*r,15+rand()*26,19+rand()*23,[0x657653,0x727e59,0x817e65][i%3]);
+}
+
+// Soft winding paths are thin ribbons laid across the plateau.
+function path(points,width,color){
+  const curve=new THREE.CatmullRomCurve3(points.map(([x,z])=>V(x,.035,z)));
+  const v=[],idx=[];
+  for(let i=0;i<=80;i++){
+    const t=i/80,p=curve.getPoint(t),d=curve.getTangent(t);
+    const w=width*(.94+.06*Math.sin(i*.8));
+    v.push(p.x-d.z*w,.04,p.z+d.x*w,p.x+d.z*w,.04,p.z-d.x*w);
+    if(i<80){const n=i*2;idx.push(n,n+1,n+2,n+1,n+3,n+2)}
+  }
+  const g=new THREE.BufferGeometry();g.setIndex(idx);g.setAttribute('position',new THREE.Float32BufferAttribute(v,3));g.computeVertexNormals();
+  const m=mesh(landscape,g,color,0,0,0,{side:THREE.DoubleSide});m.castShadow=false;
+}
+path([[1,38],[2,24],[-2,10],[0,-8],[0,-24],[0,-38]],2.0,0xb19b70);
+path([[-16,15],[-10,14],[-4,13],[0,12]],1.1,0xa79367);
+block(landscape,0,.015,-25,30,.025,26,0x9b8b63);
+
+let fort=new THREE.Group();scene.add(fort);
+let flags=[], walls=[];
+const stoneColors=[0x77796b,0x858473,0x92907c,0x6e7265,0x9a9682];
+function wall(x,z,w,d,h){
+  walls.push({x:x-w/2,z:z-d/2,w,d});
+  block(fort,x,0,z,w,h,d,0x555b50);
+  // Staggered masonry on the two exposed faces.
+  const longX=w>d,L=longX?w:d,unit=1.65;
+  for(let row=0;row<Math.floor(h/.72);row++){
+    const count=Math.ceil(L/unit);
+    for(let j=0;j<count;j++){
+      const start=-L/2+j*unit,sz=Math.min(unit-.055,L/2-start);
+      if(sz<=0)continue;
+      const offset=start+sz/2;
+      block(fort,x+(longX?offset:0),row*.72+.035,z+(longX?0:offset),
+        longX?sz:w+.045,.66,longX?d+.045:sz,stoneColors[Math.floor(rand()*stoneColors.length)]);
+    }
+  }
+  for(let a=-L/2+.4;a<L/2-.25;a+=1.65){
+    block(fort,x+(longX?a:0),h,z+(longX?0:a),longX?.88:w,.75,longX?d:.88,0x858572);
+  }
+}
+function tower(x,z){
+  wall(x,z,3.6,3.6,5.76);
+  block(fort,x,5.7,z,4,.35,4,0x99947d);
+}
+function banner(x,z,y){
+  cone(fort,x,y,z,.055,.075,4,0x6c4930,6);
+  const g=new THREE.PlaneGeometry(2.6,1.3,14,5);
+  const m=mesh(fort,g,0xf09a32,x+1.3,y+3.15,z,{side:THREE.DoubleSide});
+  flags.push({mesh:m,base:g.attributes.position.array.slice()});
+}
+function house(x,z){
+  block(fort,x,0,z,4,1.7,3,0xc1a27a);
+  const roof=cone(fort,x,1.7,z,0,3.3,1.35,0x994d32,4);
+  roof.rotation.y=Math.PI/4;roof.scale.z=.82;
+  block(fort,x,1.64,z,4.45,.16,3.45,0x684730);
+  block(fort,x,0,z+1.53,.8,1.3,.08,0x624936);
+  for(const dx of [-1.35,1.35]){
+    block(fort,x+dx,.75,z+1.55,.62,.62,.09,0x624936);
+    block(fort,x+dx,.72,z+1.62,.74,.09,.15,0x8b6542);
+  }
+}
+function buildFort(ch){
+  scene.remove(fort);
+  fort.traverse(o=>{if(o.geometry&&o.geometry!==cube)o.geometry.dispose()});
+  fort=new THREE.Group();scene.add(fort);walls=[];flags=[];
+  wall(0,-40,36,1.2,3.6);wall(-17.4,-24,1.2,31,3.6);wall(17.4,-24,1.2,31,3.6);
+  wall(-11,-9.5,14,1.2,3.6);wall(11,-9.5,14,1.2,3.6);
+  for(const x of [-17.4,17.4])for(const z of [-39.5,-9.5])tower(x,z);
+  wall(-4.3,-9.5,1.1,3,5);wall(4.3,-9.5,1.1,3,5);
+  block(fort,0,4.4,-9.5,9.7,1.0,3,0x797968);
+  banner(0,-33,0);
+  for(let i=0;i<4;i++)house(-14+i*4.2,5);
+  if(ch===1){
+    block(fort,0,0,-33,12,3.0,8,0xb6a27d);
+    block(fort,0,3,-33,13,.4,9,0x8e5339);
+    for(let x=-5;x<=5;x+=2)cone(fort,x,0,-28.4,.2,.26,3.1,0x7e5d3c);
+  }
+  if(ch===2){
+    for(let i=0;i<5;i++)house(10,-16-i*4.3);
+    banner(-17,-39,5.8);
+  }
+  // Batch static masonry by material to keep draw calls low.
+  fort.updateMatrixWorld(true);
+  const animated=new Set(flags.map(f=>f.mesh)),batches=new Map();
+  for(const m of [...fort.children]){
+    if(animated.has(m)||!m.isMesh)continue;
+    const g=m.geometry.index?m.geometry.toNonIndexed():m.geometry.clone();
+    g.applyMatrix4(m.matrixWorld);
+    if(!batches.has(m.material))batches.set(m.material,[]);
+    batches.get(m.material).push(g);
+    fort.remove(m);
+  }
+  for(const [material,parts] of batches){
+    const merged=mergeGeometries(parts,false);
+    const m=new THREE.Mesh(merged,material);m.castShadow=true;m.receiveShadow=true;fort.add(m);
+    parts.forEach(g=>g.dispose());
+  }
+}
+
+// Instanced trees and grass, with a gentle wind in the grass vertex shader.
+function instances(geometry,material,transforms,cast=false){
+  const m=new THREE.InstancedMesh(geometry,material,transforms.length);
+  const dummy=new THREE.Object3D();
+  transforms.forEach((t,i)=>{
+    dummy.position.set(t.x,t.y,t.z);dummy.rotation.set(0,t.a||0,0);
+    dummy.scale.set(...(t.s||[1,1,1]));dummy.updateMatrix();m.setMatrixAt(i,dummy.matrix);
+    if(t.c!==undefined)m.setColorAt(i,new THREE.Color(t.c));
+  });
+  m.castShadow=cast;m.receiveShadow=true;scene.add(m);return m;
+}
+const trunks=[],leaves=[];
+for(let i=0;i<410;i++){
+  const x=(rand()-.5)*100,z=(rand()-.5)*100;
+  if(Math.abs(x)>23||z< -43||z>39)continue;
+  if(Math.abs(x)<20&&z> -43&&z<31)continue;
+  const h=.7+rand()*.8,a=rand()*6.28;
+  trunks.push({x,y:0,z,a,s:[h,h,h]});
+  for(let j=0;j<3;j++){
+    const angle=a+j*2.1;
+    leaves.push({x:x+Math.cos(angle)*h*.55,y:(1.7+j*.48)*h,z:z+Math.sin(angle)*h*.55,
+      a:angle,s:[h*(1.25-j*.18),h*(1.4-j*.15),h*(1.2-j*.15)],
+      c:[0x57783a,0x6f8a42,0x84974b][Math.floor(rand()*3)]});
+  }
+}
+instances(new THREE.CylinderGeometry(.10,.18,2,6),mat(0x725337),trunks.map(t=>({...t,y:t.s[1]})),true);
+instances(new THREE.IcosahedronGeometry(1,0),mat(0xffffff),leaves,true);
+const blades=[];
+for(let i=0;i<4;i++){
+  const a=i*1.57,dx=Math.cos(a)*.13,dz=Math.sin(a)*.13;
+  blades.push(-dz,0,dx,dz,0,-dx,dx*1.9,.55+i*.05,dz*1.9);
+}
+const grassGeo=new THREE.BufferGeometry();
+grassGeo.setAttribute('position',new THREE.Float32BufferAttribute(blades,3));grassGeo.computeVertexNormals();
+const wind={value:0};
+const grassMat=new THREE.MeshStandardMaterial({color:0xffffff,side:THREE.DoubleSide,flatShading:true,roughness:1});
+grassMat.onBeforeCompile=s=>{
+  s.uniforms.uTime=wind;
+  s.vertexShader='uniform float uTime;\n'+s.vertexShader.replace('#include <begin_vertex>',`
+    #include <begin_vertex>
+    float gust=sin(uTime*1.8+instanceMatrix[3].x*.42+instanceMatrix[3].z*.31);
+    transformed.x += gust * position.y * .23;
+  `);
+};
+const tufts=[];
+for(let i=0;i<24000;i++){
+  const x=(rand()-.5)*46,z=rand()*82-43;
+  if(Math.abs(x)<19&&z< -8)continue;
+  if(Math.abs(x-Math.sin(z*.12)*1.3)<2.7)continue;
+  if(x<2&&x> -16&&z>2&&z<9)continue;
+  if(x> -12&&x<1&&z>12&&z<16)continue;
+  const h=.38+rand()*.65;
+  tufts.push({x,y:.01,z,a:rand()*6.28,s:[h,h,h],c:[0x829b45,0x668838,0x9aa54d,0x718e3e][Math.floor(rand()*4)]});
+}
+instances(grassGeo,grassMat,tufts);
+const rocks=[];
+for(let i=0;i<180;i++){
+  const x=(rand()-.5)*45,z=rand()*80-41;
+  if(Math.abs(x)<19&&z< -8||Math.abs(x)<4||x<2&&x> -16&&z>2&&z<17)continue;
+  const r=.1+rand()*.5;
+  rocks.push({x,y:r*.15,z,a:rand()*6.28,s:[r*1.4,r*.6,r],c:0x88836b});
+}
+instances(new THREE.DodecahedronGeometry(1,0),mat(0xffffff),rocks,true);
+const flowerStems=[],petals=[];
+for(let i=0;i<360;i++){
+  const x=(rand()-.5)*43,z=rand()*43-6;
+  if(Math.abs(x)<4||x<3&&x> -17&&z>2&&z<9||x<1&&x> -12&&z>12&&z<16)continue;
+  const h=.42+rand()*.25;
+  flowerStems.push({x,y:h/2,z,s:[1,h,1]});
+  const color=rand()<.55?0xf0b84d:0xd99599;
+  petals.push({x,y:h,z,s:[.13,.075,.13],a:rand()*6,c:color});
+}
+instances(new THREE.CylinderGeometry(.018,.025,1,4),mat(0x6e873e),flowerStems);
+instances(new THREE.IcosahedronGeometry(1,0),mat(0xffffff),petals);
+
+const flyers=[];
+const wingGeo=new THREE.BufferGeometry();
+wingGeo.setAttribute('position',new THREE.Float32BufferAttribute([0,0,0,.38,.08,-.16,.28,0,.16],3));
+wingGeo.computeVertexNormals();
+const wingMat=mat(0xe8a044,{side:THREE.DoubleSide});
+for(let i=0;i<12;i++){
+  const root=new THREE.Group(),left=new THREE.Mesh(wingGeo,wingMat),right=new THREE.Mesh(wingGeo,wingMat);
+  right.scale.x=-1;root.add(left,right);scene.add(root);
+  flyers.push({root,left,right,x:(rand()-.5)*36,z:rand()*31-5,phase:rand()*6.28});
+}
+
+// Cloud banks and drifting motes add movement at different depths.
+const clouds=new THREE.Group();scene.add(clouds);
+const cloudMat=new THREE.MeshStandardMaterial({color:0xf6dfc1,roughness:1,flatShading:true,transparent:true,opacity:.72,depthWrite:false});
+const cloudGeo=new THREE.IcosahedronGeometry(1,1);
+for(let i=0;i<24;i++){
+  const a=rand()*6.28,r=65+rand()*95,x=Math.cos(a)*r,z=Math.sin(a)*r,y=12+rand()*24;
+  for(let j=0;j<4;j++){
+    const m=new THREE.Mesh(cloudGeo,cloudMat);
+    m.position.set(x+j*5,y+rand()*2,z+rand()*4);m.scale.set(7+rand()*7,1+rand()*2,4+rand()*5);clouds.add(m);
+  }
+}
+const moteCount=180,moteGeo=new THREE.BufferGeometry(),motePos=[];
+for(let i=0;i<moteCount;i++)motePos.push((rand()-.5)*48,rand()*6,(rand()-.5)*80);
+moteGeo.setAttribute('position',new THREE.Float32BufferAttribute(motePos,3));
+const motes=new THREE.Points(moteGeo,new THREE.PointsMaterial({color:0xffdb8a,size:.065,transparent:true,opacity:.75,depthWrite:false}));
+scene.add(motes);
+
+function character(hero){
+  const root=new THREE.Group();scene.add(root);
+  const body=new THREE.Group();root.add(body);
+  const cloth=hero?0xd98a30:0xa38a60;
+  cone(body,0,.65,0,.31,.39,.72,cloth,8);
+  cone(body,0,1.32,0,.16,.2,.12,0xa36f4c,8);
+  const head=mesh(body,new THREE.IcosahedronGeometry(.23,1),0xb98059,0,1.59,0);
+  head.scale.y=1.12;
+  cone(body,0,1.73,0,.21,.26,.17,hero?0xe5a03c:0xc1a06c,9);
+  const legs=[];
+  for(const side of [-1,1]){
+    const leg=new THREE.Group();leg.position.set(side*.16,.72,0);body.add(leg);
+    cone(leg,0,-.62,0,.105,.09,.62,0xe0c59c,7);
+    block(leg,0,-.72,.07,.18,.13,.36,0x624832);legs.push(leg);
+    const arm=cone(body,side*.38,.82,0,.105,.085,.48,cloth,7);
+    arm.rotation.z=side*.12;
+    mesh(body,new THREE.IcosahedronGeometry(.095,0),0xb98059,side*.41,.79,0);
+  }
+  const capeGeo=new THREE.PlaneGeometry(.56,.83,4,6);
+  const cape=mesh(body,capeGeo,hero?0xc77a27:0x80694c,0,1.02,-.28,{side:THREE.DoubleSide});
+  cape.rotation.x=.15;
+  return {root,body,legs,cape};
+}
+const hero=character(true),npc=character(false);
+const ring=new THREE.Mesh(new THREE.RingGeometry(.65,.76,40),new THREE.MeshBasicMaterial({color:0xffc65e,transparent:true,opacity:.85,side:THREE.DoubleSide}));
+ring.rotation.x=-Math.PI/2;scene.add(ring);
+const beacon=new THREE.Group();scene.add(beacon);
+const gem=mesh(beacon,new THREE.OctahedronGeometry(.3),0xffc75d,0,0,0,{emissive:0xff8c21,emissiveIntensity:1});
+gem.castShadow=false;
+
+const chapters=[
+  {name:'Torna',subtitle:'Chapter 1 · The first promise',scenes:[
+    {x:-10,z:14,label:'Village elder',speaker:'Village elder',title:'A promise to the village',text:'The harvest must reach our homes safely, young raja. If you take responsibility for this fort, remember the people below it.'},
+    {x:0,z:-4,label:'Fort entrance',speaker:'Shivaji Maharaj',title:'The first threshold',text:'The fort is entrusted to us. Let the stores be counted and the damaged walls restored. Our work begins today.'}]},
+  {name:'Rajgad',subtitle:'Chapter 2 · A home for Swarajya',scenes:[
+    {x:-10,z:14,label:'Master builder',speaker:'Master builder',title:'A hill called Murumbdev',text:'There is room here for a lasting seat of government. We must choose carefully where our limited resources go.'},
+    {x:0,z:-25,label:'Council courtyard',speaker:'Jijabai',title:'A capital takes shape',text:'A strong capital needs people who can govern with care. Appoint trusted stewards, and let the villages bring their petitions.'}]},
+  {name:'Kondana',subtitle:'Chapter 3 · The weight of trust',scenes:[
+    {x:-10,z:14,label:'Messenger',speaker:'Messenger',title:'Terms of transfer',text:'The governor is willing to discuss a transfer. The residents ask that their homes and livelihoods be respected.'},
+    {x:0,z:-4,label:'Fort entrance',speaker:'Shivaji Maharaj',title:'The responsibility of a fort',text:'Let the terms be honored. From Torna to Rajgad and now Kondana, we must build a Swarajya that earns the trust of its people.'}]}
+];
+let chapter=0,step=0,open=false,finished=false;
+const player=V(0,0,23), keys=new Set(), camTarget=V(0,0,0), desired=V(0,0,0);
+let intro=0,walk=0,heading=0,moving=false;
+function current(){return chapters[chapter].scenes[step]}
+function near(){const s=current();return s&&Math.hypot(player.x-s.x,player.z-s.z)<3.5}
+function ui(){
+  const c=chapters[chapter],s=current();
+  el('title').textContent=c.name;el('subtitle').textContent=c.subtitle;
+  el('objective').textContent=s?'Visit '+s.label+'. Press E nearby.':'Campaign complete.';
+  el('progress').textContent='Fort '+(chapter+1)+' / 3 · Visits '+step+' / 2';
+}
+function show(s){
+  open=true;keys.clear();el('speaker').textContent=s.speaker;el('lineTitle').textContent=s.title;
+  el('line').textContent=s.text;el('dialog').hidden=false;el('next').focus();
+}
+function interact(){if(!open&&near())show(current())}
+function next(){
+  if(!open)return;
+  open=false;el('dialog').hidden=true;
+  if(finished){restart();return}
+  step++;
+  if(step===2){
+    if(chapter<2){
+      chapter++;step=0;player.set(0,0,23);buildFort(chapter);intro=0;heading=0;
+    }else{
+      finished=true;
+      show({speaker:'Campaign complete',title:'The first three forts',text:'The banners of Swarajya rise over the Sahyadris. Your journey ends with the trust of the people and the work of governing ahead.'});
+      el('next').textContent='Play again';
+    }
+  }
+  ui();
+}
+function restart(){
+  chapter=0;step=0;open=false;finished=false;intro=0;heading=0;keys.clear();
+  player.set(0,0,23);el('dialog').hidden=true;el('next').textContent='Continue →';
+  buildFort(0);ui();
+}
+const keyMap={ArrowUp:'w',ArrowDown:'s',ArrowLeft:'a',ArrowRight:'d'};
+addEventListener('keydown',e=>{
+  const k=keyMap[e.key]||e.key.toLowerCase();
+  if(['w','a','s','d','e',' ','enter'].includes(k))e.preventDefault();
+  if(open){if(!e.repeat&&['e',' ','enter'].includes(k))next();return}
+  if(['w','a','s','d'].includes(k)){keys.add(k);intro=8}
+  if(!e.repeat&&['e',' '].includes(k)){intro=8;interact()}
+});
+addEventListener('keyup',e=>keys.delete(keyMap[e.key]||e.key.toLowerCase()));
+addEventListener('blur',()=>keys.clear());
+el('next').onclick=next;el('restart').onclick=restart;el('interact').onclick=interact;
+document.querySelectorAll('[data-key]').forEach(b=>{
+  b.addEventListener('pointerdown',e=>{e.preventDefault();b.setPointerCapture(e.pointerId);intro=8;keys.add(b.dataset.key)});
+  for(const type of ['pointerup','pointercancel','lostpointercapture'])b.addEventListener(type,()=>keys.delete(b.dataset.key));
+});
+function blocked(x,z){
+  return walls.some(w=>x>w.x-.38&&x<w.x+w.w+.38&&z>w.z-.38&&z<w.z+w.d+.38);
+}
+function resize(){
+  renderer.setSize(innerWidth,innerHeight,false);
+  camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();
+}
+addEventListener('resize',resize);resize();
+const offset=V(15,15,21),look=V(0,1,0);
+function animate(){
+  const elapsed=clock.getDelta(),dt=Math.min(elapsed,.05),t=clock.elapsedTime;
+  wind.value=t;intro+=elapsed;
+  const sx=(keys.has('d')?1:0)-(keys.has('a')?1:0);
+  const sy=(keys.has('s')?1:0)-(keys.has('w')?1:0);
+  const norm=Math.hypot(sx,sy)||1;
+  const dx=(sx*.8+sy*.6)/norm,dz=(-sx*.6+sy*.8)/norm;
+  moving=!open&&(sx!==0||sy!==0);
+  if(moving){
+    const x=THREE.MathUtils.clamp(player.x+dx*dt*6,-22,22);
+    const z=THREE.MathUtils.clamp(player.z+dz*dt*6,-43,36);
+    if(!blocked(x,player.z))player.x=x;
+    if(!blocked(player.x,z))player.z=z;
+    const target=Math.atan2(dx,dz);
+    heading+=Math.atan2(Math.sin(target-heading),Math.cos(target-heading))*Math.min(dt*12,1);
+    walk+=dt*11;
+  }
+  hero.root.position.copy(player);hero.root.rotation.y=heading;
+  hero.body.position.y=moving?Math.abs(Math.sin(walk))*.035:Math.sin(t*2)*.012;
+  hero.legs.forEach((leg,i)=>leg.rotation.x=moving?Math.sin(walk+i*Math.PI)*.42:0);
+  hero.cape.rotation.z=Math.sin(t*3)*.025;
+  const s=current();
+  npc.root.visible=!!s&&step===0;
+  if(npc.root.visible){npc.root.position.set(s.x,0,s.z);npc.root.rotation.y=.5}
+  ring.visible=!!s;beacon.visible=!!s;
+  if(s){
+    ring.position.set(s.x,.075,s.z);
+    beacon.position.set(s.x,2.8+Math.sin(t*2.5)*.18,s.z);
+    gem.rotation.y=t*1.5;
+  }
+  for(const f of flags){
+    const a=f.mesh.geometry.attributes.position;
+    for(let i=0;i<a.count;i++){
+      const x=f.base[i*3],y=f.base[i*3+1];
+      a.setZ(i,Math.sin(x*3-t*3+y*2)*.18*(x+1.3)/2.6);
+    }
+    a.needsUpdate=true;
+  }
+  clouds.position.x=Math.sin(t*.035)*5;
+  motes.position.x=Math.sin(t*.4)*.8;motes.position.y=Math.sin(t*.7)*.15;
+  for(const f of flyers){
+    const a=t*1.2+f.phase;
+    f.root.position.set(f.x+Math.sin(a*.7)*1.2,1.3+Math.sin(a*1.7)*.25,f.z+Math.cos(a*.7)*1.1);
+    f.root.rotation.y=a*.7;
+    f.left.rotation.z=Math.sin(t*18+f.phase)*.8;
+    f.right.rotation.z=-Math.sin(t*18+f.phase)*.8;
+  }
+  sky.position.copy(camera.position);
+  const blend=THREE.MathUtils.smoothstep(intro,0,5);
+  desired.copy(player).add(offset);
+  const sweep=V(-18+intro*2,19+intro*.8,50-intro*2);
+  desired.lerp(sweep,1-blend);
+  camera.position.lerp(desired,1-Math.exp(-dt*3.4));
+  camTarget.copy(player).add(look);
+  camTarget.lerp(V(0,1,-12),1-blend);
+  camera.lookAt(camTarget);
+  el('prompt').hidden=!(near()&&!open);
+  renderer.render(scene,camera);
+  requestAnimationFrame(animate);
+}
+buildFort(0);ui();
+camera.position.set(-18,19,50);
+requestAnimationFrame(animate);

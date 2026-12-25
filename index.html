@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Swarajya — The First Three Forts</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<canvas id="world" aria-label="Isometric fort exploration game"></canvas>
+<header><div class="eyebrow">SWARAJYA · STORY CAMPAIGN</div><h1 id="title">Torna</h1><div id="subtitle"></div></header>
+<aside><div class="eyebrow">CURRENT OBJECTIVE</div><p id="objective"></p><div id="progress"></div></aside>
+<footer><span>W A S D / Arrows · Move</span><span>E / Space · Interact</span><button id="restart">Restart</button></footer>
+<div id="prompt" hidden>E · Interact</div>
+<section id="dialog" hidden><div class="card"><div class="eyebrow" id="speaker"></div><h2 id="lineTitle"></h2><p id="line"></p><button id="next">Continue →</button></div></section>
+<div id="touch"><button data-key="w">↑</button><div><button data-key="a">←</button><button data-key="s">↓</button><button data-key="d">→</button></div><button id="interact">Interact</button></div>
+<script src="dist/game.js"></script>
+</body>
+</html>
