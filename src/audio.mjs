@@ -56,6 +56,7 @@ export class Soundscape {
     if(name==='chapter'){[261.63,392,523.25].forEach((n,i)=>this.tone(n,n,1.5,.08,'sine',0,i*.18))}
     if(name==='battle')this.tone(95,48,.5,.16,'sine');
     if(name==='complete'){this.tone(392,392,1.3,.09);this.tone(523.25,523.25,1.4,.08,'sine',.2,.2)}
+    if(name==='hoof'){this.tone(125,65,.12,.045);this.tone(105,55,.13,.035,'sine',0,.15)}
   }
   tick(moving,phase){
     if(!this.enabled)return;

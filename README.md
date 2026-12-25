@@ -10,6 +10,8 @@ Select **Sound off** in the game to enable the original synthesized soundscape. 
 
 Select **View fort** for a slow aerial view. Move or select **Return to player** to resume exploration.
 
+Mounted Mavalas and foot patrols circulate in the courtyard. The timber training pavilion hosts animated warmups. Encounters use a closer cinematic camera and drifting dust.
+
 ## Play
 
 Open `index.html` in a modern browser. No installation, server or engine is required.

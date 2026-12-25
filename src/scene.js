@@ -273,6 +273,20 @@ function house(x,z){
     block(fort,x+dx,.72,z+1.62,.74,.09,.15,0x8b6542);
   }
 }
+function trainingHouse(x,z){
+  // Open timber pavilion and an adjoining practice courtyard.
+  block(fort,x,0,z,6.5,.24,5.2,0x77796b);
+  block(fort,x,.24,z,6.1,.12,4.8,0x9a8764);
+  for(const dx of [-2.7,0,2.7])for(const dz of [-2.05,2.05]){
+    block(fort,x+dx,.36,z+dz,.5,.24,.5,0x858473);
+    cone(fort,x+dx,.6,z+dz,.15,.19,2.3,0x785335,8);
+    walls.push({cx:x+dx,cz:z+dz,r:.25});
+  }
+  block(fort,x,2.8,z,6.6,.25,5.3,0x694830);
+  const roof=cone(fort,x,3.05,z,0,4.8,1.35,0x994d32,4);
+  roof.rotation.y=Math.PI/4;roof.scale.z=.82;
+  for(let i=0;i<3;i++)block(fort,x,.08+i*.08,z+3.0-i*.28,2.3,.08,.65,0x858473);
+}
 function buildFort(ch){
   scene.remove(fort);
   fort.traverse(o=>{if(o.geometry&&o.geometry!==cube)o.geometry.dispose()});
@@ -317,6 +331,7 @@ function buildFort(ch){
     }
   }
   for(let i=0;i<4;i++)house(-14+i*4.2,5);
+  trainingHouse(-9,-20);
   // Batch static masonry by material to keep draw calls low.
   fort.updateMatrixWorld(true);
   const animated=new Set(flags.map(f=>f.mesh)),batches=new Map();
@@ -478,21 +493,92 @@ function character(hero){
   const head=mesh(body,new THREE.IcosahedronGeometry(.23,1),0xb98059,0,1.59,0);
   head.scale.y=1.12;
   cone(body,0,1.73,0,.21,.26,.17,hero?0xe5a03c:0xc1a06c,9);
-  const legs=[];
+  const legs=[],arms=[];
   for(const side of [-1,1]){
     const leg=new THREE.Group();leg.position.set(side*.16,.72,0);body.add(leg);
     cone(leg,0,-.62,0,.105,.09,.62,0xe0c59c,7);
     block(leg,0,-.72,.07,.18,.13,.36,0x624832);legs.push(leg);
-    const arm=cone(body,side*.38,.82,0,.105,.085,.48,cloth,7);
-    arm.rotation.z=side*.12;
-    mesh(body,new THREE.IcosahedronGeometry(.095,0),0xb98059,side*.41,.79,0);
+    const arm=new THREE.Group();arm.position.set(side*.34,1.3,0);body.add(arm);
+    cone(arm,0,-.48,0,.105,.085,.48,cloth,7);
+    mesh(arm,new THREE.IcosahedronGeometry(.095,0),0xb98059,0,-.51,0);
+    arm.rotation.z=side*.12;arms.push(arm);
   }
   const capeGeo=new THREE.PlaneGeometry(.56,.83,4,6);
   const cape=mesh(body,capeGeo,hero?0xc77a27:0x80694c,0,1.02,-.28,{side:THREE.DoubleSide});
   cape.rotation.x=.15;
-  return {root,body,legs,cape};
+  return {root,body,legs,arms,cape};
 }
 const hero=character(true),npc=character(false);
+
+// Mounted Mavalas follow the courtyard loop with articulated legs and tails.
+const ovalGeo=new THREE.SphereGeometry(1,10,8);
+function oval(parent,x,y,z,sx,sy,sz,color){
+  const m=mesh(parent,ovalGeo,color,x,y,z);m.scale.set(sx,sy,sz);return m;
+}
+function mountedMavala(coat,cloth){
+  const root=new THREE.Group(),body=new THREE.Group(),legs=[];
+  scene.add(root);root.add(body);
+  oval(body,0,1.12,0,.34,.44,.78,coat);
+  const neck=oval(body,0,1.43,.57,.22,.52,.25,coat);neck.rotation.x=.5;
+  const head=oval(body,0,1.72,.82,.2,.28,.25,coat);head.rotation.x=-.3;
+  oval(body,0,1.61,1.02,.16,.17,.22,coat);
+  const mane=oval(body,0,1.53,.48,.09,.45,.15,0x463429);mane.rotation.x=.5;
+  for(const side of [-1,1]){
+    const ear=cone(body,side*.11,1.88,.78,.025,.065,.23,coat,5);ear.rotation.z=-side*.13;
+    oval(body,side*.18,1.75,.94,.025,.035,.035,0x2e2822);
+    for(const z of [-.47,.47]){
+      const leg=new THREE.Group();leg.position.set(side*.21,1.05,z);body.add(leg);
+      cone(leg,0,-.89,0,.105,.07,.89,coat,7);
+      oval(leg,0,-.96,.035,.095,.09,.14,0x493a30);
+      legs.push(leg);
+    }
+  }
+  const tail=new THREE.Group();tail.position.set(0,1.25,-.67);body.add(tail);
+  const tuft=oval(tail,0,-.3,-.14,.105,.39,.11,0x463429);tuft.rotation.x=.3;
+  oval(body,0,1.46,-.09,.37,.1,.43,0x87522f);
+  // Seated rider.
+  cone(body,0,1.56,-.08,.23,.28,.57,cloth,8);
+  oval(body,0,2.28,-.07,.17,.21,.17,0xb98059);
+  cone(body,0,2.4,-.07,.17,.2,.14,0xe3a34b,9);
+  for(const side of [-1,1]){
+    const thigh=oval(body,side*.26,1.56,-.05,.12,.12,.33,0xd8bd94);thigh.rotation.x=.3;
+    cone(body,side*.34,1.15,.13,.08,.075,.37,0xd8bd94,7);
+    oval(body,side*.34,1.13,.2,.085,.07,.16,0x624832);
+    const arm=oval(body,side*.27,1.88,.08,.085,.25,.085,cloth);arm.rotation.x=-.6;
+  }
+  return {root,body,legs,tail};
+}
+const riders=[
+  mountedMavala(0x916043,0xd98a30),
+  mountedMavala(0x554033,0xc77a2e),
+  mountedMavala(0xb49b78,0xe0a044)
+];
+const roamers=Array.from({length:5},()=>character(false));
+const trainees=Array.from({length:3},()=>character(false));
+function animateCourtyard(t){
+  riders.forEach((r,i)=>{
+    const a=t*.075+i*Math.PI*2/3,rx=4.5,rz=6;
+    r.root.position.set(1.5+rx*Math.cos(a),0,-21+rz*Math.sin(a));
+    r.root.rotation.y=Math.atan2(-rx*Math.sin(a),rz*Math.cos(a));
+    r.body.position.y=Math.abs(Math.sin(t*4+i))*.045;
+    r.legs.forEach((leg,j)=>leg.rotation.x=Math.sin(t*4+j*2.1+i)*.3);
+    r.tail.rotation.z=Math.sin(t*2+i)*.15;
+  });
+  roamers.forEach((r,i)=>{
+    const a=t*.105+i*Math.PI*2/5,rx=2.2,rz=3.6;
+    r.root.position.set(1.5+rx*Math.cos(a),0,-21+rz*Math.sin(a));
+    r.root.rotation.y=Math.atan2(-rx*Math.sin(a),rz*Math.cos(a));
+    r.legs.forEach((leg,j)=>leg.rotation.x=Math.sin(t*8+i+j*Math.PI)*.3);
+    r.arms.forEach((arm,j)=>arm.rotation.x=Math.sin(t*8+i+j*Math.PI)*.2);
+  });
+  trainees.forEach((r,i)=>{
+    r.root.position.set(-11+i*1.8,.36,-19.7);
+    r.root.rotation.y=Math.PI;
+    r.body.position.y=Math.abs(Math.sin(t*2+i))*.035;
+    r.legs.forEach((leg,j)=>leg.rotation.x=Math.sin(t*2+i+j*Math.PI)*.14);
+    r.arms.forEach((arm,j)=>arm.rotation.x=Math.sin(t*2+i+j*Math.PI)*.6);
+  });
+}
 const ring=new THREE.Mesh(new THREE.RingGeometry(.65,.76,40),new THREE.MeshBasicMaterial({color:0xffc65e,transparent:true,opacity:.85,side:THREE.DoubleSide}));
 ring.rotation.x=-Math.PI/2;scene.add(ring);
 const beacon=new THREE.Group();scene.add(beacon);
@@ -546,7 +632,7 @@ function animateUnits(t,active){
     const sign=u.side?1:-1;
     const approach=1-Math.exp(-t*1.4);
     const x=sign*(4.2-3.5*approach+Math.floor(u.j/3)*.65+Math.sin(t*2+u.phase)*.55);
-    const z=-1+(u.j%3-1)*1.6+Math.cos(t*2.2+u.phase)*.35;
+    const z=-15.5+(u.j%3-1)*1.4+Math.cos(t*2.2+u.phase)*.55;
     const bob=Math.abs(Math.sin(t*7+u.phase))*.045,angle=u.side?-Math.PI/2:Math.PI/2;
     posePart(unitBody,i,x,.95+bob,z,1,1,1,angle);
     posePart(unitHead,i,x,1.43+bob,z);
@@ -560,6 +646,24 @@ function animateUnits(t,active){
     }
   });
   unitParts.forEach(p=>p.instanceMatrix.needsUpdate=true);
+}
+const dust=new THREE.InstancedMesh(
+  new THREE.IcosahedronGeometry(1,0),
+  new THREE.MeshStandardMaterial({color:0xc6ac82,transparent:true,opacity:.24,depthWrite:false,flatShading:true}),
+  44
+);
+dust.visible=false;scene.add(dust);
+const dustSeeds=Array.from({length:44},()=>({x:(rand()-.5)*13,z:-15.5+(rand()-.5)*5,p:rand(),s:.2+rand()*.45}));
+function animateDust(t,active){
+  dust.visible=active;if(!active)return;
+  dustSeeds.forEach((v,i)=>{
+    const p=(t*.3+v.p)%1;
+    unitDummy.position.set(v.x+p*.8,.1+p*1.15,v.z);
+    unitDummy.rotation.set(0,p*2,0);
+    const s=Math.sin(p*Math.PI)*v.s;
+    unitDummy.scale.set(s*1.5,s*.6,s);unitDummy.updateMatrix();dust.setMatrixAt(i,unitDummy.matrix);
+  });
+  dust.instanceMatrix.needsUpdate=true;
 }
 
 const chapters=[
@@ -708,6 +812,8 @@ function resize(){
 }
 addEventListener('resize',resize);resize();
 const offset=V(15,15,21),look=V(0,1,0);
+const labelPosition=V(-9,5,-20);
+let lastHoof=0;
 function animate(){
   const elapsed=clock.getDelta(),dt=Math.min(elapsed,.05),t=clock.elapsedTime;
   wind.value=t;intro+=elapsed;
@@ -723,6 +829,12 @@ function animate(){
     }
   }
   animateUnits(battleTime,phase==='battle');
+  animateDust(battleTime,phase==='battle');
+  animateCourtyard(t);
+  for(const r of [...riders,...roamers])r.root.visible=phase!=='battle';
+  if(phase!=='battle'&&t-lastHoof>1.1&&riders.some(r=>r.root.position.distanceTo(player)<14)){
+    sound.event('hoof');lastHoof=t;
+  }
   const now=Date.now();
   updateRegrowth(now);
   cropGroups.forEach((g,i)=>{
@@ -754,6 +866,7 @@ function animate(){
   hero.root.position.copy(player);hero.root.rotation.y=heading;
   hero.body.position.y=moving?Math.abs(Math.sin(walk))*.035:Math.sin(t*2)*.012;
   hero.legs.forEach((leg,i)=>leg.rotation.x=moving?Math.sin(walk+i*Math.PI)*.42:0);
+  hero.arms.forEach((arm,i)=>arm.rotation.x=moving?Math.sin(walk+i*Math.PI)*.3:0);
   hero.cape.rotation.z=Math.sin(t*3)*.025;
   const s=current();
   npc.root.visible=!!s&&phase==='talk';
@@ -789,6 +902,11 @@ function animate(){
   desired.lerp(sweep,1-blend);
   camTarget.copy(player).add(look);
   camTarget.lerp(V(0,1,-8),1-blend);
+  if(phase==='battle'&&!viewingFort){
+    const a=battleTime*.06;
+    desired.set(14*Math.cos(a),12,2+5*Math.sin(a));
+    camTarget.set(0,1,-15.5);
+  }
   if(viewingFort){
     const a=.52+(reducedMotion?0:Math.sin((performance.now()/1000-viewStart)*.09)*.34);
     desired.set(Math.sin(a)*56,32,Math.cos(a)*56-24);
@@ -796,6 +914,12 @@ function animate(){
   }
   camera.position.lerp(desired,1-Math.exp(-dt*3.4));
   camera.lookAt(camTarget);
+  camera.updateMatrixWorld();
+  const label=labelPosition.clone().project(camera),labelEl=el('trainingLabel');
+  const showLabel=!open&&label.z<1&&Math.abs(label.x)<.95&&Math.abs(label.y)<.9&&
+    (viewingFort||player.distanceTo(V(-9,0,-20))<15);
+  labelEl.hidden=!showLabel;
+  if(showLabel){labelEl.style.left=(label.x*.5+.5)*innerWidth+'px';labelEl.style.top=(-label.y*.5+.5)*innerHeight+'px'}
   const target=interactionTarget();
   el('prompt').textContent=target&&target.field?'E · Harvest +10':'E · Interact';
   el('prompt').hidden=!(target&&!open);

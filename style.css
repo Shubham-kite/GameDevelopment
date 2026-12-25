@@ -9,6 +9,7 @@
 #sound[aria-pressed=true]{background:#e9aa57;color:#272016}
 #fortView{pointer-events:auto;margin:7px 0 0 5px;padding:5px 9px;font:600 11px system-ui;background:#51452e;color:#ffdc9b;border:1px solid #97744a}
 #fortView[aria-pressed=true]{background:#e9aa57;color:#272016}
+#trainingLabel{position:absolute;transform:translate(-50%,-100%);padding:4px 8px;border:1px solid #97744a;border-radius:5px;background:#262c22e8;color:#ffda91;font:600 11px system-ui;pointer-events:none}
 #scoreboard{top:174px}
 @media(max-width:650px){#scoreboard{top:130px}}
 #chapterCard{position:absolute;left:50%;top:38%;transform:translate(-50%,-50%);text-align:center;color:#fff1d4;text-shadow:0 2px 14px #302419,0 1px 4px #302419;pointer-events:none;opacity:0}
