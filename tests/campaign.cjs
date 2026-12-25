@@ -48,6 +48,9 @@ const assert=require('node:assert/strict');
       await visit();assert.equal((await state()).open,true);
       await next();assert.equal((await state()).phase,'march');
       await shorten('march');assert.equal((await state()).phase,'battle');
+      if(chapter===0&&process.env.BATTLE_SCREENSHOT){
+        await page.waitForTimeout(4000);await page.screenshot({path:process.env.BATTLE_SCREENSHOT});
+      }
       await shorten('battle');assert.equal((await state()).phase,'finish');
       await visit();await next();assert.equal((await state()).phase,'training');
       await visit();await shorten('trainingActive');

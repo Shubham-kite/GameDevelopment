@@ -19,6 +19,8 @@ Mounted Mavalas and foot patrols circulate in the courtyard. The timber training
 Open `index.html` in a modern browser. No installation, server or engine is required.
 
 - Move with WASD or arrow keys.
+- Use the collapsible **Area map** to see your position, the camp, the fort and your next objective.
+- Each chapter starts at a different side of the expanded map, with its own camp, paths and landscape.
 - Follow the gold marker and press E or Space nearby to interact.
 - Speak to the chapter character at base camp, then harvest all three fields.
 - Return to camp to plan and begin the cinematic walk toward the fort. The animated encounter follows.

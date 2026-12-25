@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import {createFieldTimers} from './fields.mjs';
 import {Soundscape} from './audio.mjs';
+import {drawAreaMap} from './map.mjs';
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
 
 const canvas = document.getElementById('world');
@@ -40,6 +41,20 @@ el('fortView').onclick=()=>setFortView(!viewingFort);
 let seed = 17;
 function rand(){seed=(seed*1664525+1013904223)>>>0;return seed/4294967296}
 const V = (x,y,z) => new THREE.Vector3(x,y,z);
+const worlds=[
+  {camp:[-29,19],spawn:[-22,25],turn:0,fields:[[-32,27],[-22,17],[-24,6]],
+    route:[[-23,12],[-8,11],[3,9],[3,-2]],fog:0xd3b79a,sky:0x769aa8},
+  {camp:[30,17],spawn:[24,24],turn:Math.PI,fields:[[34,24],[24,11],[30,2]],
+    route:[[19,11],[5,9],[3,-2]],fog:0xc8bd9c,sky:0x729cab},
+  {camp:[0,-55],spawn:[8,-50],turn:Math.PI/2,fields:[[-8,-58],[9,-55],[17,-48]],
+    route:[[26,-48],[28,-23],[23,1],[3,9],[3,-2]],fog:0xb9b9ae,sky:0x829da9}
+];
+const MAP={minX:-48,maxX:48,minZ:-66,maxZ:56};
+let mapOutline=[],travelRoad=null;
+function campPoint(ch,dx=0,dz=0){
+  const w=worlds[ch],c=Math.cos(w.turn),s=Math.sin(w.turn);
+  return [w.camp[0]+dx*c-dz*s,w.camp[1]+dx*s+dz*c];
+}
 const mats = new Map();
 function mat(color, opts={}){
   const key=color+JSON.stringify(opts);
@@ -80,13 +95,13 @@ const fill=new THREE.DirectionalLight(0xa6d6ff,.7);fill.position.set(30,20,-40);
 
 // Layered basalt ridges surround the playable plateau.
 const landscape=new THREE.Group();scene.add(landscape);
-const groundGeo=new THREE.PlaneGeometry(240,240,100,100);
+const groundGeo=new THREE.PlaneGeometry(340,340,150,150);
 groundGeo.rotateX(-Math.PI/2);
 const pos=groundGeo.attributes.position, colors=[];
 const grassA=new THREE.Color(0x688943),grassB=new THREE.Color(0x9aa555),rock=new THREE.Color(0x77725d);
 for(let i=0;i<pos.count;i++){
   const x=pos.getX(i),z=pos.getZ(i);
-  const edge=Math.max(Math.abs(x)-23,Math.abs(z+5)-44,0);
+  const edge=Math.max(Math.abs(x)-50,Math.abs(z+5)-67,0);
   const wave=Math.sin(x*.13+z*.08)*Math.cos(z*.15-x*.04);
   const y=edge===0?0:Math.min(edge*.35,9)*(wave*.65-.42)-Math.min(edge*.4,10);
   pos.setY(i,y);
@@ -120,7 +135,7 @@ for(let i=0;i<44;i++){
 }
 
 // Soft winding paths are thin ribbons laid across the plateau.
-function path(points,width,color){
+function path(points,width,color,parent=landscape){
   const curve=new THREE.CatmullRomCurve3(points.map(([x,z])=>V(x,.035,z)));
   const v=[],idx=[];
   for(let i=0;i<=80;i++){
@@ -130,7 +145,7 @@ function path(points,width,color){
     if(i<80){const n=i*2;idx.push(n,n+1,n+2,n+1,n+3,n+2)}
   }
   const g=new THREE.BufferGeometry();g.setIndex(idx);g.setAttribute('position',new THREE.Float32BufferAttribute(v,3));g.computeVertexNormals();
-  const m=mesh(landscape,g,color,0,0,0,{side:THREE.DoubleSide});m.castShadow=false;
+  const m=mesh(parent,g,color,0,0,0,{side:THREE.DoubleSide});m.castShadow=false;return m;
 }
 path([[1,38],[2,24],[-2,10],[0,-8],[0,-24],[0,-38]],2.0,0xb19b70);
 path([[-16,15],[-10,14],[-4,13],[0,12]],1.1,0xa79367);
@@ -218,7 +233,7 @@ function tower(x,z){
     m.rotation.y=-a-Math.PI/2;
   }
 }
-function gate(){
+function gate(ch){
   wall(-4.2,-9.5,1.5,3.2,4.8);wall(4.2,-9.5,1.5,3.2,4.8);
   // Individual basalt voussoirs give the doorway a rounded arch.
   for(let i=0;i<13;i++){
@@ -231,6 +246,14 @@ function gate(){
   }
   block(fort,0,5.65,-9.5,9.6,.45,3.3,0x858572);
   for(let x=-4;x<=4;x+=1.6)block(fort,x,6.1,-9.5,.85,.65,1.3,0x858572);
+  if(ch===1){
+    block(fort,0,6.75,-9.5,8.6,.28,2.8,0x77796b);
+    for(const x of [-3.7,3.7])cone(fort,x,7.03,-9.5,.32,.55,.8,0x858473,8);
+  }
+  if(ch===2){
+    block(fort,0,6.75,-9.5,6.8,.32,2.4,0x77796b);
+    for(const x of [-2.5,0,2.5])block(fort,x,7.07,-9.5,1,.55,1.2,0x858572);
+  }
 }
 function spur(x,z,rx,rz){
   const g=new THREE.CylinderGeometry(1,1,1,20,5);
@@ -243,6 +266,91 @@ function spur(x,z,rx,rz){
   g.computeVertexNormals();mesh(fort,g,0x666554,x,0,z);
   const cap=mesh(fort,new THREE.CylinderGeometry(1,1,.35,20),0x758846,x,-.9,z);
   cap.scale.set(rx*.96,1,rz*.96);
+}
+function crag(x,z,rx,rz,h,color){
+  const g=new THREE.CylinderGeometry(.62,1,1,13,4),p=g.attributes.position;
+  for(let i=0;i<p.count;i++){
+    const a=Math.atan2(p.getZ(i),p.getX(i)),t=p.getY(i)+.5;
+    const n=1+.13*Math.sin(a*5)+.08*Math.cos(a*3);
+    p.setXYZ(i,p.getX(i)*rx*n,t*h+Math.sin(a*4)*t*h*.055,p.getZ(i)*rz*n);
+  }
+  g.computeVertexNormals();mesh(fort,g,color,x,-.12,z);
+  const cap=mesh(fort,new THREE.CylinderGeometry(1,1,.22,13),0x758849,x,h-.04,z);
+  cap.scale.set(rx*.62,1,rz*.62);
+  walls.push({ellipse:true,cx:x,cz:z,rx:rx*.95,rz:rz*.95});
+}
+function scenicPeak(x,z,rx,rz,h,color){
+  const g=new THREE.CylinderGeometry(.5,1,1,15,4),p=g.attributes.position;
+  for(let i=0;i<p.count;i++){
+    const a=Math.atan2(p.getZ(i),p.getX(i)),t=p.getY(i)+.5;
+    const n=1+.13*Math.sin(a*5)+.09*Math.cos(a*3);
+    p.setXYZ(i,p.getX(i)*rx*n,-26+t*(h+26)+Math.sin(a*4)*t*1.1,p.getZ(i)*rz*n);
+  }
+  g.computeVertexNormals();mesh(fort,g,color,x,0,z);
+}
+function addWorldLandmarks(ch){
+  if(ch===0){
+    // Long basalt shoulders around Torna's broad ridge.
+    crag(-45,-20,3.8,17,5.8,0x6d7058);
+    crag(43,-32,4.5,19,4.7,0x74725c);
+    crag(-39,-48,6,9,3.5,0x74725c);
+    scenicPeak(-77,-15,17,35,12,0x687354);
+    scenicPeak(72,-50,18,28,17,0x73775a);
+    scenicPeak(5,-96,35,18,8,0x788163);
+  }else if(ch===1){
+    const shore=mesh(fort,new THREE.CylinderGeometry(1,1,.12,32),0x817858,-37,.05,-31);
+    shore.scale.set(8,1,14);
+    const water=mesh(fort,new THREE.CylinderGeometry(1,1,.08,32),0x638c91,-37,.14,-31);
+    water.scale.set(7.5,1,13.3);
+    walls.push({ellipse:true,cx:-37,cz:-31,rx:7.5,rz:13.3});
+    crag(43,-18,4,15,7,0x686c50);
+    crag(39,-47,6,9,4.5,0x737557);
+    scenicPeak(-76,-45,24,20,20,0x617353);
+    scenicPeak(73,9,16,34,10,0x627e5d);
+    scenicPeak(17,-95,29,17,14,0x758565);
+  }else{
+    for(let i=0;i<5;i++)crag(-43,-40+i*8,3.5,5,5+(i%3)*2,0x686c62);
+    crag(44,-39,4,14,8,0x626960);
+    crag(42,12,4.5,11,4,0x71766a);
+    scenicPeak(-73,-38,15,26,24,0x696d61);
+    scenicPeak(73,-39,15,27,22,0x626e62);
+    scenicPeak(-18,-95,25,14,19,0x777c70);
+  }
+}
+function configureWorld(ch){
+  const w=worlds[ch];
+  scene.fog.color.setHex(w.fog);
+  scene.background.setHex(w.fog);
+  sky.material.uniforms.top.value.setHex(w.sky);
+  sky.material.uniforms.horizon.value.setHex([0xf1c294,0xe5c79c,0xd1c4ac][ch]);
+  const stonePalettes=[
+    stoneColors,
+    [0x70786b,0x808772,0x90937d,0x687264,0x9a9b82],
+    [0x646962,0x747971,0x84877b,0x5d645e,0x929487]
+  ];
+  stoneColors.forEach((c,i)=>mat(c).color.setHex(stonePalettes[ch][i]));
+  const palette=[
+    [0x688943,0x9aa555],[0x597d49,0x85994f],[0x657f52,0x899855]
+  ][ch].map(c=>new THREE.Color(c));
+  const attr=groundGeo.attributes.color,c=new THREE.Color();
+  for(let i=0;i<pos.count;i++){
+    const x=pos.getX(i),z=pos.getZ(i);
+    const v=Math.max(0,Math.min(1,.46+Math.sin(x*.12+z*.08)*.23+Math.cos(z*.18-x*.04)*.18));
+    c.copy(palette[0]).lerp(palette[1],v);
+    if(pos.getY(i)<-8)c.lerp(rock,.55);
+    attr.setXYZ(i,c.r,c.g,c.b);
+  }
+  attr.needsUpdate=true;
+  w.fields.forEach(([x,z],i)=>{
+    plots[i].x=x;plots[i].z=z;cropGroups[i].position.set(x,0,z);
+  });
+  if(travelRoad){
+    scene.remove(travelRoad);
+    travelRoad.traverse(o=>{if(o.geometry)o.geometry.dispose()});
+  }
+  travelRoad=new THREE.Group();scene.add(travelRoad);
+  path([w.camp,...w.route,[0,ch===0?-3:-14]],1.05,0xa79367,travelRoad);
+  for(const field of w.fields)path([w.camp,[(w.camp[0]+field[0])/2,(w.camp[1]+field[1])/2],field],.65,0xa79367,travelRoad);
 }
 function shrine(x,z,y=0){
   block(fort,x,y,z,4.2,.32,4.2,0x858572);
@@ -293,27 +401,31 @@ function campTent(x,z){
   roof.rotation.y=Math.PI/4;
   block(fort,x,.16,z+1.77,.78,.85,.09,0x66513a);
 }
-function planningCamp(){
-  campTent(-19,20);campTent(-19,14);campTent(-15,10);
-  block(fort,-13,0,15,2.1,.12,1.5,0x806b48);
-  for(const x of [-13.8,-12.2])for(const z of [14.5,15.5])block(fort,x,.12,z,.14,.7,.14,0x785335);
-  block(fort,-13,.82,15,2.2,.13,1.6,0x785335);
-  block(fort,-13,.95,15,1.7,.025,1.15,0xd2b77c);
+function planningCamp(ch){
+  for(const [dx,dz] of [[-9,6],[-9,0],[-5,-4]]){
+    const [x,z]=campPoint(ch,dx,dz);campTent(x,z);
+  }
+  const [x,z]=campPoint(ch,-3,1);
+  for(const dx of [-.8,.8])for(const dz of [-.5,.5])block(fort,x+dx,.12,z+dz,.14,.7,.14,0x785335);
+  block(fort,x,.82,z,2.2,.13,1.6,0x785335);
+  block(fort,x,.95,z,1.7,.025,1.15,0xd2b77c);
 }
 function buildFort(ch){
   scene.remove(fort);
   fort.traverse(o=>{if(o.geometry&&o.geometry!==cube)o.geometry.dispose()});
   fort=new THREE.Group();scene.add(fort);walls=[];flags=[];
-  planningCamp();
+  configureWorld(ch);planningCamp(ch);
   const outlines=[
-    [[-4,-9.5],[-13,-12],[-17,-20],[-15,-30],[-10,-39],[0,-41],[11,-37],[16,-29],[14,-17],[4,-9.5]],
-    [[-4,-9.5],[-13,-13],[-18,-22],[-17,-32],[-9,-40],[2,-41],[13,-35],[18,-25],[15,-16],[4,-9.5]],
-    [[-4,-9.5],[-12,-13],[-16,-23],[-13,-34],[-5,-40],[5,-40],[13,-33],[16,-22],[12,-14],[4,-9.5]]
+    [[-4,-9.5],[-16,-12],[-21,-19],[-19,-31],[-12,-39],[0,-42],[15,-37],[21,-29],[16,-16],[4,-9.5]],
+    [[-4,-9.5],[-16,-13],[-24,-22],[-23,-34],[-12,-42],[3,-43],[19,-36],[25,-25],[18,-15],[4,-9.5]],
+    [[-4,-9.5],[-10,-15],[-13,-26],[-11,-38],[-4,-47],[5,-46],[12,-36],[13,-24],[10,-15],[4,-9.5]]
   ];
   const edge=outlines[ch];
+  mapOutline=edge;
   for(let i=0;i<edge.length-1;i++)rampart(...edge[i],...edge[i+1],3.4+(i%3)*.2);
-  for(const i of [1,3,5,7,8])tower(...edge[i]);
-  gate();
+  const bastions=[[1,3,5,7,8],[1,2,4,5,7,8],[1,3,5,8]][ch];
+  for(const i of bastions)tower(...edge[i]);
+  gate(ch);
   banner(0,-35,0,ch===2?0x467665:0x827251);
   if(ch===0){
     // Torna's long, irregular machis extend from the central ridge.
@@ -327,9 +439,10 @@ function buildFort(ch){
     // Rajgad's raised Balekilla, temple and lake are inspired by its landmarks.
     spur(-30,-22,8,20);spur(30,-24,8,21);
     rampart(-17,-24,-30,-28,2.5);rampart(17,-24,30,-27,2.5);
-    block(fort,-7,0,-33,9,1.6,8,0x77796b);
-    block(fort,-7,1.6,-33,9.4,.28,8.4,0x858572);
-    shrine(-7,-33,1.9);
+    block(fort,-8,0,-34,12,2.6,10,0x77796b);
+    block(fort,-8,2.6,-34,12.4,.3,10.4,0x858572);
+    shrine(-8,-34,2.9);
+    for(let i=0;i<5;i++)block(fort,-2+i*.55,0,-31,.6,2.8-i*.5,2,0x858473);
     const bank=mesh(fort,new THREE.CylinderGeometry(1,1,.25,20),0x77796b,8,.12,-27);
     bank.scale.set(4.8,1,6);
     const lake=mesh(fort,new THREE.CylinderGeometry(1,1,.08,20),0x668c88,8,.28,-27);
@@ -344,6 +457,7 @@ function buildFort(ch){
       block(fort,8,.35,-23-i*3.8,3.4,.06,2.5,0x668c88);
     }
   }
+  addWorldLandmarks(ch);
   for(let i=0;i<4;i++)house(-14+i*4.2,5);
   trainingHouse(-9,-20);
   // Supply counter and a small quarters building in the courtyard.
@@ -381,11 +495,34 @@ function instances(geometry,material,transforms,cast=false){
   m.castShadow=cast;m.receiveShadow=true;scene.add(m);return m;
 }
 const trunks=[],leaves=[];
+function nearTravel(x,z){
+  return worlds.some(w=>{
+    const route=[w.camp,...w.route,[0,-14]];
+    return route.some(([ax,az],i)=>{
+      if(i===0)return Math.hypot(x-ax,z-az)<14;
+      const [bx,bz]=route[i-1],dx=ax-bx,dz=az-bz;
+      const t=Math.max(0,Math.min(1,((x-bx)*dx+(z-bz)*dz)/(dx*dx+dz*dz)));
+      return Math.hypot(x-bx-t*dx,z-bz-t*dz)<4;
+    })||w.fields.some(([a,b])=>Math.hypot(x-a,z-b)<5);
+  });
+}
 for(let i=0;i<410;i++){
   const x=(rand()-.5)*100,z=(rand()-.5)*100;
   if(Math.abs(x)>23||z< -43||z>39)continue;
   if(Math.abs(x)<20&&z> -43&&z<31)continue;
   const h=.7+rand()*.8,a=rand()*6.28;
+  trunks.push({x,y:0,z,a,s:[h,h,h]});
+  for(let j=0;j<3;j++){
+    const angle=a+j*2.1;
+    leaves.push({x:x+Math.cos(angle)*h*.55,y:(1.7+j*.48)*h,z:z+Math.sin(angle)*h*.55,
+      a:angle,s:[h*(1.25-j*.18),h*(1.4-j*.15),h*(1.2-j*.15)],
+      c:[0x57783a,0x6f8a42,0x84974b][Math.floor(rand()*3)]});
+  }
+}
+for(let i=0;i<700;i++){
+  const x=(rand()-.5)*80,z=rand()*112-61;
+  if(Math.abs(x)<23&&z> -43&&z<39||nearTravel(x,z))continue;
+  const h=.85+rand()*1.1,a=rand()*6.28;
   trunks.push({x,y:0,z,a,s:[h,h,h]});
   for(let j=0;j<3;j++){
     const angle=a+j*2.1;
@@ -423,7 +560,20 @@ for(let i=0;i<24000;i++){
   const h=.38+rand()*.65;
   tufts.push({x,y:.01,z,a:rand()*6.28,s:[h,h,h],c:[0x829b45,0x668838,0x9aa54d,0x718e3e][Math.floor(rand()*4)]});
 }
-instances(grassGeo,grassMat,tufts);
+for(let i=0;i<22000;i++){
+  const x=(rand()-.5)*94,z=rand()*120-65;
+  if(Math.abs(x)<23&&z> -43&&z<39||nearTravel(x,z))continue;
+  const h=.38+rand()*.65;
+  tufts.push({x,y:.01,z,a:rand()*6.28,s:[h,h,h],c:[0x829b45,0x668838,0x9aa54d,0x718e3e][Math.floor(rand()*4)]});
+}
+// Spatial batches let Three.js cull distant grass on the expanded maps.
+const grassTiles=new Map();
+for(const tuft of tufts){
+  const key=Math.floor(tuft.x/16)+','+Math.floor(tuft.z/16);
+  if(!grassTiles.has(key))grassTiles.set(key,[]);
+  grassTiles.get(key).push(tuft);
+}
+for(const tile of grassTiles.values())instances(grassGeo,grassMat,tile);
 const rocks=[];
 for(let i=0;i<180;i++){
   const x=(rand()-.5)*45,z=rand()*80-41;
@@ -600,8 +750,9 @@ function animateCourtyard(t){
   });
   campers.forEach((r,i)=>{
     r.root.visible=['talk','harvest','ready'].includes(phase);
-    r.root.position.set(-15+i*1.4,0,13+i*1.2);
-    r.root.rotation.y=.7+i*.5;
+    const [x,z]=campPoint(chapter,-5+i*1.4,-1+i*1.2);
+    r.root.position.set(x,0,z);
+    r.root.rotation.y=.7+i*.5+worlds[chapter].turn;
     r.arms.forEach((arm,j)=>arm.rotation.x=Math.sin(t*1.8+i+j)*.08);
   });
 }
@@ -632,13 +783,16 @@ for(const plot of plots){
 const unitCount=24, unitParts=[];
 function unitPart(geometry,color,count=unitCount){
   const m=new THREE.InstancedMesh(geometry,mat(color),count);
-  m.castShadow=true;m.visible=false;scene.add(m);unitParts.push(m);return m;
+  // Instance transforms change across the whole map every frame.
+  m.frustumCulled=false;m.castShadow=true;m.visible=false;scene.add(m);unitParts.push(m);return m;
 }
 const unitBody=unitPart(new THREE.CylinderGeometry(.24,.3,.64,7),0xffffff);
 const unitHead=unitPart(new THREE.IcosahedronGeometry(.18,1),0xb98059);
 const unitTurban=unitPart(new THREE.CylinderGeometry(.17,.21,.15,8),0xffffff);
 const unitLeg=unitPart(new THREE.CylinderGeometry(.075,.065,.55,5),0xd7bd95,unitCount*2);
 const unitArm=unitPart(new THREE.CylinderGeometry(.075,.065,.43,5),0xffffff,unitCount*2);
+const unitFoot=unitPart(new THREE.BoxGeometry(.15,.12,.29),0x604733,unitCount*2);
+const unitBelt=unitPart(new THREE.CylinderGeometry(.265,.28,.1,7),0x795332);
 const unitDummy=new THREE.Object3D(), units=[];
 for(let i=0;i<unitCount;i++){
   const side=i<12?0:1,j=i%12;
@@ -677,9 +831,12 @@ function animateUnits(elapsed,active){
     posePart(unitBody,i,x,(.95+bob)*size,z,size,size,size,angle);
     posePart(unitHead,i,x,(1.43+bob)*size,z,size,size,size);
     posePart(unitTurban,i,x,(1.6+bob)*size,z,size,size,size);
+    posePart(unitBelt,i,x,(.78+bob)*size,z,size,size,size,angle);
     for(let k=0;k<2;k++){
-      const off=k?-.12:.12;
-      posePart(unitLeg,i*2+k,x,(.34+bob)*size,z+off*size,size,size,size,angle,Math.sin(elapsed*7+u.phase+k*Math.PI)*.45);
+      const off=(k?-.13:.13)*size,step=Math.sin(elapsed*7+u.phase+k*Math.PI)*.12*size;
+      const lx=x+Math.cos(angle)*off,lz=z-Math.sin(angle)*off;
+      posePart(unitLeg,i*2+k,lx,(.34+bob)*size,lz,size,size,size,angle,Math.sin(elapsed*7+u.phase+k*Math.PI)*.45);
+      posePart(unitFoot,i*2+k,lx+Math.sin(angle)*step,.07*size,lz+Math.cos(angle)*step,size,size,size,angle);
       const side=k?-.28:.28;
       posePart(unitArm,i*2+k,x+Math.cos(angle)*side*size,(1.0+bob)*size,z-Math.sin(angle)*side*size,
         size,size,size,angle,Math.sin(elapsed*8+u.phase+k*Math.PI)*.85);
@@ -698,8 +855,11 @@ function animateMarch(progress,t){
     posePart(unitBody,i,x,(.95+bob)*size,z,size,size,size,angle);
     posePart(unitHead,i,x,(1.43+bob)*size,z,size,size,size);
     posePart(unitTurban,i,x,(1.6+bob)*size,z,size,size,size);
+    posePart(unitBelt,i,x,(.78+bob)*size,z,size,size,size,angle);
     for(let k=0;k<2;k++){
       posePart(unitLeg,i*2+k,x,(.34+bob)*size,z+(k?-.12:.12)*size,size,size,size,angle,Math.sin(t*7+u.phase+k*Math.PI)*.4);
+      posePart(unitFoot,i*2+k,x+(k?-.12:.12)*Math.cos(angle)*size,.07*size,
+        z-(k?-.12:.12)*Math.sin(angle)*size,size,size,size,angle);
       posePart(unitArm,i*2+k,x+Math.cos(angle)*(k?-.28:.28)*size,(1+bob)*size,
         z-Math.sin(angle)*(k?-.28:.28)*size,size,size,size,angle,Math.sin(t*7+u.phase+k*Math.PI)*.3);
     }
@@ -712,6 +872,7 @@ const dust=new THREE.InstancedMesh(
   44
 );
 dust.visible=false;scene.add(dust);
+dust.frustumCulled=false;
 const dustSeeds=Array.from({length:44},()=>({x:(rand()-.5)*13,z:-15.5+(rand()-.5)*5,p:rand(),s:.2+rand()*.45}));
 function animateDust(t,active){
   dust.visible=active;if(!active)return;
@@ -771,8 +932,9 @@ function closeShop(){
   shopOpen=false;open=false;el('shop').hidden=true;phase='rest';ui();
 }
 function beginMarch(){
+  const w=worlds[chapter];
   marchCurve=new THREE.CatmullRomCurve3([
-    player.clone(),V(3,0,10),V(3,0,-2),V(0,0,chapter===0?-3:-14)
+    player.clone(),...w.route.map(([x,z])=>V(x,0,z)),V(0,0,chapter===0?-3:-14)
   ]);
   activityTime=0;phase='march';keys.clear();sound.event('chapter');ui();
 }
@@ -780,7 +942,7 @@ function advanceChapter(){
   if(chapter<2){
     chapter++;step=0;phase='talk';harvested=[];pendingScore=0;battleTime=0;victoryUntil=0;
     lastRally=-4;activityTime=0;bought.clear();resetFields();
-    player.set(0,0,23);buildFort(chapter);intro=0;heading=0;chapterCard(chapter);
+    player.set(worlds[chapter].spawn[0],0,worlds[chapter].spawn[1]);buildFort(chapter);intro=0;heading=0;chapterCard(chapter);
   }else{
     finished=true;
     show({speaker:'Campaign complete',title:'The first three forts',text:'Your final Swarajya score is '+totalScore+' points. The Mavalas have trained, gathered supplies and completed the journey.'});
@@ -840,7 +1002,10 @@ function updateRegrowth(now){
 const player=V(0,0,23), keys=new Set(), camTarget=V(0,0,0), desired=V(0,0,0);
 let intro=0,walk=0,heading=0,moving=false;
 function current(){
-  if(phase==='talk')return chapters[chapter].scenes[0];
+  if(phase==='talk'){
+    const [x,z]=worlds[chapter].camp;
+    return {...chapters[chapter].scenes[0],x,z};
+  }
   if(phase==='harvest'){
     let best=null,dist=Infinity;
     plots.forEach((p,i)=>{
@@ -849,7 +1014,9 @@ function current(){
     });
     return best;
   }
-  if(phase==='ready')return {x:-10,z:14,label:'Base camp council'};
+  if(phase==='ready'){
+    const [x,z]=worlds[chapter].camp;return {x,z,label:'Base camp council'};
+  }
   if(phase==='finish')return chapters[chapter].scenes[1];
   if(phase==='training')return {x:-9,z:-17,label:'Training house'};
   if(phase==='shop')return {x:-3,z:-16,label:'Supply shop'};
@@ -925,7 +1092,7 @@ function restart(){
   phase='talk';harvested=[];totalScore=0;pendingScore=0;battleTime=0;victoryUntil=0;dialogKind='';resetFields();
   mavalaPower=60;lastRally=-4;activityTime=0;coins=0;accessories=0;bought.clear();shopOpen=false;
   el('shop').hidden=true;
-  player.set(0,0,23);el('dialog').hidden=true;el('next').textContent='Continue →';
+  player.set(worlds[0].spawn[0],0,worlds[0].spawn[1]);el('dialog').hidden=true;el('next').textContent='Continue →';
   buildFort(0);ui();chapterCard(0);
 }
 const keyMap={ArrowUp:'w',ArrowDown:'s',ArrowLeft:'a',ArrowRight:'d'};
@@ -949,6 +1116,7 @@ document.querySelectorAll('[data-key]').forEach(b=>{
 });
 function blocked(x,z){
   return walls.some(w=>{
+    if(w.ellipse)return ((x-w.cx)/w.rx)**2+((z-w.cz)/w.rz)**2<1;
     if(w.cx!==undefined)return Math.hypot(x-w.cx,z-w.cz)<w.r+.3;
     if(w.ax!==undefined){
       const dx=w.bx-w.ax,dz=w.bz-w.az;
@@ -966,6 +1134,7 @@ addEventListener('resize',resize);resize();
 const offset=V(15,15,21),look=V(0,1,0);
 const labelPosition=V(-9,5,-20);
 let lastHoof=0;
+let lastMapUpdate=0;
 function animate(){
   const elapsed=clock.getDelta(),dt=Math.min(elapsed,.05),t=clock.elapsedTime;
   wind.value=t;intro+=elapsed;
@@ -1026,8 +1195,8 @@ function animate(){
   moving=!open&&!['march','trainingActive','restActive'].includes(phase)&&(sx!==0||sy!==0);
   sound.tick(moving,phase);
   if(moving){
-    const x=THREE.MathUtils.clamp(player.x+dx*dt*6,-22,22);
-    const z=THREE.MathUtils.clamp(player.z+dz*dt*6,-43,36);
+    const x=THREE.MathUtils.clamp(player.x+dx*dt*6,MAP.minX,MAP.maxX);
+    const z=THREE.MathUtils.clamp(player.z+dz*dt*6,MAP.minZ,MAP.maxZ);
     if(!blocked(x,player.z))player.x=x;
     if(!blocked(player.x,z))player.z=z;
     const target=Math.atan2(dx,dz);
@@ -1073,10 +1242,11 @@ function animate(){
   sky.position.copy(camera.position);
   const blend=reducedMotion?1:THREE.MathUtils.smoothstep(intro,0,5);
   desired.copy(player).add(offset);
-  const sweep=V(28-intro*2,28+intro*.3,47-intro*.3);
+  const camp=worlds[chapter].camp;
+  const sweep=V(camp[0]+24-intro*2,26+intro*.3,camp[1]+29-intro*.3);
   desired.lerp(sweep,1-blend);
   camTarget.copy(player).add(look);
-  camTarget.lerp(V(0,1,-8),1-blend);
+  camTarget.lerp(V(camp[0]*.65,1,camp[1]*.65-5),1-blend);
   if(phase==='march'&&!viewingFort){
     desired.copy(player).add(V(10,8,13));camTarget.copy(player).add(V(0,1,-2));
   }
@@ -1089,8 +1259,8 @@ function animate(){
   if(phase==='battle'&&!viewingFort){
     const a=battleTime*.06;
     if(chapter===0){
-      desired.set(14*Math.cos(a),12,12+4*Math.sin(a));
-      camTarget.set(0,1,-3);
+      desired.set(6*Math.cos(a*.5),10,8+2*Math.sin(a*.5));
+      camTarget.set(0,1,-1);
     }else{
       desired.set(14*Math.cos(a),12,2+5*Math.sin(a));
       camTarget.set(0,1,-15.5);
@@ -1104,7 +1274,7 @@ function animate(){
     desired.set(Math.sin(a)*56,32,Math.cos(a)*56-24);
     camTarget.set(0,1,-24);
   }
-  camera.position.lerp(desired,1-Math.exp(-dt*3.4));
+  camera.position.lerp(desired,1-Math.exp(-Math.min(elapsed,1)*3.4));
   camera.lookAt(camTarget);
   camera.updateMatrixWorld();
   const label=labelPosition.clone().project(camera),labelEl=el('trainingLabel');
@@ -1113,11 +1283,16 @@ function animate(){
   labelEl.hidden=!showLabel;
   if(showLabel){labelEl.style.left=(label.x*.5+.5)*innerWidth+'px';labelEl.style.top=(-label.y*.5+.5)*innerHeight+'px'}
   const target=interactionTarget();
+  if(t-lastMapUpdate>.2){
+    drawAreaMap(el('mapCanvas'),MAP,worlds[chapter],mapOutline,player,current());
+    lastMapUpdate=t;
+  }
   el('prompt').textContent=target&&target.field?'E · Harvest +10':'E · Interact';
   el('prompt').hidden=!(target&&!open);
   renderer.render(scene,camera);
   requestAnimationFrame(animate);
 }
+player.set(worlds[0].spawn[0],0,worlds[0].spawn[1]);
 buildFort(0);ui();chapterCard(0);
-camera.position.set(28,28,47);
+camera.position.copy(player).add(V(15,15,21));
 requestAnimationFrame(animate);
