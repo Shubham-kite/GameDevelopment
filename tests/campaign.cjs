@@ -13,10 +13,19 @@ const assert=require('node:assert/strict');
         contents:fs.readFileSync(args.path,'utf8')+`
           globalThis.campaignTest={
             state:()=>({phase,chapter,open,shopOpen,totalScore,mavalaPower,coins,accessories,
-              gate:sites[chapter].gate,arrival:sites[chapter].arrival}),
+              gate:sites[chapter].gate,arrival:sites[chapter].arrival,
+              origin:origins[chapter],secured:[...securedForts],
+              remoteForts:remoteLayer.children.length,
+              activeFlag:!!flags[0]?.mesh.userData.maratha,
+              remoteFlags:remoteLayer.children.map(g=>{
+                let owner=false;g.traverse(o=>{if(o.name==='fort-flag')owner=!!o.userData.maratha});return owner;
+              }),
+              flags:(()=>{let n=0;scene.traverse(o=>{if(o.name==='fort-flag')n++});return n})()}),
             visit:()=>{const s=current();player.set(s.x,0,s.z);interact()},
             next,
+            finishFlag:()=>{if(flagChangeStart)flagChangeStart=performance.now()-2500},
             shorten:()=>{if(phase==='battle')battleTime=BATTLE_DURATION-.001;
+              else if(phase==='travel')activityTime=11.999;
               else if(phase==='march'||phase==='trainingActive')activityTime=7.999;
               else if(phase==='restActive')activityTime=4.999}
           };
@@ -35,6 +44,12 @@ const assert=require('node:assert/strict');
     await page.setContent(html);await page.addStyleTag({path:'style.css'});
     await page.addScriptTag({content:result.outputFiles[0].text});
     const state=()=>page.evaluate(()=>campaignTest.state());
+    if(process.env.MAP_SCREENSHOT){
+      await page.locator('#mapExpand').click();
+      await page.waitForTimeout(1200);
+      await page.screenshot({path:process.env.MAP_SCREENSHOT});
+      await page.locator('#mapExpand').click();
+    }
     const visit=()=>page.evaluate(()=>campaignTest.visit());
     const next=()=>page.evaluate(()=>campaignTest.next());
     const shorten=async phase=>{
@@ -44,6 +59,11 @@ const assert=require('node:assert/strict');
     const gates=new Set();
     for(let chapter=0;chapter<3;chapter++){
       assert.equal((await state()).chapter,chapter);
+      assert.equal((await state()).remoteForts,2);
+      assert.equal((await state()).flags,3);
+      assert.equal((await state()).activeFlag,false);
+      assert.equal((await state()).remoteFlags.filter(Boolean).length,chapter);
+      assert.ok((await state()).arrival[1]>(await state()).gate[1]);
       gates.add(JSON.stringify((await state()).gate));
       await visit();await next();
       for(let i=0;i<3;i++)await visit();
@@ -55,6 +75,9 @@ const assert=require('node:assert/strict');
         await page.waitForTimeout(4000);await page.screenshot({path:process.env.BATTLE_SCREENSHOT});
       }
       await shorten('battle');assert.equal((await state()).phase,'finish');
+      assert.ok((await state()).secured.includes(chapter));
+      await page.evaluate(()=>campaignTest.finishFlag());
+      await page.waitForFunction(()=>campaignTest.state().activeFlag);
       if(process.env.FORT_SCREENSHOTS){
         await page.evaluate(()=>setTimeout(()=>{},0));
         await page.locator('#fortView').click();
@@ -81,6 +104,11 @@ const assert=require('node:assert/strict');
       assert.equal((await state()).phase,'depart');
       const powerBeforeDeparture=(await state()).mavalaPower;
       await visit();
+      if(chapter<2){
+        assert.equal((await state()).phase,'travel');
+        await shorten('travel');
+        assert.equal((await state()).chapter,chapter+1);
+      }
       assert.equal((await state()).mavalaPower,powerBeforeDeparture);
     }
     const final=await state();

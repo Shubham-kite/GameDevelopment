@@ -10,24 +10,24 @@ Each fort has a different ridge outline and stone landmarks. Torna features exte
 
 Select **Sound off** in the game to enable the original synthesized soundscape. Wind, birds, footsteps, harvest cues and encounter rhythms respond to gameplay. Audio starts only after you enable it.
 
-Select **View fort** for a slow aerial view. Move or select **Return to player** to resume exploration.
+Select **View fort** for a slow aerial view. Move or select **Return to player** to resume exploration. Expand the **Campaign map** to see all three forts and their ownership markers.
 
-Mounted Mavalas and foot patrols circulate in the courtyard. The timber training pavilion hosts animated warmups. Encounters use a closer cinematic camera and drifting dust. After the encounter, the banner changes to saffron and a victory scene marks the fort's return to Maratha control.
+Mounted Mavalas and foot patrols circulate in the courtyard. The timber training pavilion hosts animated warmups. Encounters take place outside the gates with a cinematic camera and drifting dust. After an encounter, the opposing banner lowers and the saffron banner rises. All three forts remain on the shared map throughout the campaign.
 
 ## Play
 
 Open `index.html` in a modern browser. No installation, server or engine is required.
 
 - Move with WASD or arrow keys.
-- Use the collapsible **Area map** to see your position, the camp, the fort and your next objective.
+- Use the collapsible **Campaign map** to see your position, all three forts, camps and your next objective. Select **Expand map** for a larger view.
 - Each chapter starts at a different side of the expanded map, with its own camp, paths and landscape.
 - Follow the gold marker and press E or Space nearby to interact.
 - Speak to the chapter character at base camp, then harvest all three fields.
 - Return to camp to plan and begin the cinematic walk toward the fort. The animated encounter follows.
-- Encounters last at least 24 seconds. Torna's encounter takes place on open ground outside the fort.
+- Encounters last at least 24 seconds and take place on open ground outside each fort.
 - Harvesting increases Mavala power. During an encounter, press **R** or select **Rally** to restore six power points, up to 100, with a four-second cooldown.
 - Hear the outcome, train at the pavilion, buy supplies and rest in the fort.
-- Return to the gate to depart for the next fort. This cycle repeats across all three chapters.
+- Return to the gate to begin the journey to the next camp. Previously secured forts remain in the world.
 - Training adds 10 power, rest adds 5, and each accessory adds 2, up to 100. Power and purchases carry into later chapters. An encounter awards 30 shop coins.
 - Each field earns 10 points and regrows two minutes after harvesting. Fields have independent real-time timers and can be harvested again while the chapter remains open.
 - Encounter completion earns 100 points. Harvest points bank when the encounter finishes, and subsequent harvests bank immediately. The campaign awards at least 390 points.
