@@ -287,10 +287,24 @@ function trainingHouse(x,z){
   roof.rotation.y=Math.PI/4;roof.scale.z=.82;
   for(let i=0;i<3;i++)block(fort,x,.08+i*.08,z+3.0-i*.28,2.3,.08,.65,0x858473);
 }
+function campTent(x,z){
+  block(fort,x,0,z,3.2,.16,3.1,0x806b48);
+  const roof=cone(fort,x,.16,z,0,2.5,1.85,0xc7aa76,4);
+  roof.rotation.y=Math.PI/4;
+  block(fort,x,.16,z+1.77,.78,.85,.09,0x66513a);
+}
+function planningCamp(){
+  campTent(-19,20);campTent(-19,14);campTent(-15,10);
+  block(fort,-13,0,15,2.1,.12,1.5,0x806b48);
+  for(const x of [-13.8,-12.2])for(const z of [14.5,15.5])block(fort,x,.12,z,.14,.7,.14,0x785335);
+  block(fort,-13,.82,15,2.2,.13,1.6,0x785335);
+  block(fort,-13,.95,15,1.7,.025,1.15,0xd2b77c);
+}
 function buildFort(ch){
   scene.remove(fort);
   fort.traverse(o=>{if(o.geometry&&o.geometry!==cube)o.geometry.dispose()});
   fort=new THREE.Group();scene.add(fort);walls=[];flags=[];
+  planningCamp();
   const outlines=[
     [[-4,-9.5],[-13,-12],[-17,-20],[-15,-30],[-10,-39],[0,-41],[11,-37],[16,-29],[14,-17],[4,-9.5]],
     [[-4,-9.5],[-13,-13],[-18,-22],[-17,-32],[-9,-40],[2,-41],[13,-35],[18,-25],[15,-16],[4,-9.5]],
@@ -332,6 +346,11 @@ function buildFort(ch){
   }
   for(let i=0;i<4;i++)house(-14+i*4.2,5);
   trainingHouse(-9,-20);
+  // Supply counter and a small quarters building in the courtyard.
+  block(fort,-3,0,-16,1.7,.75,1.1,0x80613c);
+  block(fort,-3,.75,-16,1.9,.12,1.25,0xb19466);
+  block(fort,-2.6,.87,-16,.55,.42,.55,0x9c7545);
+  if(ch!==1)house(0,-33);
   // Batch static masonry by material to keep draw calls low.
   fort.updateMatrixWorld(true);
   const animated=new Set(flags.map(f=>f.mesh)),batches=new Map();
@@ -555,6 +574,7 @@ const riders=[
 ];
 const roamers=Array.from({length:5},()=>character(false));
 const trainees=Array.from({length:3},()=>character(false));
+const campers=Array.from({length:3},()=>character(false));
 function animateCourtyard(t){
   riders.forEach((r,i)=>{
     const a=t*.075+i*Math.PI*2/3,rx=4.5,rz=6;
@@ -577,6 +597,12 @@ function animateCourtyard(t){
     r.body.position.y=Math.abs(Math.sin(t*2+i))*.035;
     r.legs.forEach((leg,j)=>leg.rotation.x=Math.sin(t*2+i+j*Math.PI)*.14);
     r.arms.forEach((arm,j)=>arm.rotation.x=Math.sin(t*2+i+j*Math.PI)*.6);
+  });
+  campers.forEach((r,i)=>{
+    r.root.visible=['talk','harvest','ready'].includes(phase);
+    r.root.position.set(-15+i*1.4,0,13+i*1.2);
+    r.root.rotation.y=.7+i*.5;
+    r.arms.forEach((arm,j)=>arm.rotation.x=Math.sin(t*1.8+i+j)*.08);
   });
 }
 const ring=new THREE.Mesh(new THREE.RingGeometry(.65,.76,40),new THREE.MeshBasicMaterial({color:0xffc65e,transparent:true,opacity:.85,side:THREE.DoubleSide}));
@@ -625,9 +651,10 @@ function posePart(part,i,x,y,z,sx=1,sy=1,sz=1,angle=0,tilt=0){
   unitDummy.position.set(x,y,z);unitDummy.scale.set(sx,sy,sz);
   unitDummy.rotation.set(tilt,angle,0);unitDummy.updateMatrix();part.setMatrixAt(i,unitDummy.matrix);
 }
-function animateUnits(t,active){
+function animateUnits(elapsed,active){
   unitParts.forEach(p=>p.visible=active);
   if(!active)return;
+  const t=elapsed*9/BATTLE_DURATION;
   units.forEach((u,i)=>{
     const advance=THREE.MathUtils.smoothstep(t,0,4);
     const meet=THREE.MathUtils.smoothstep(t,2.5,5);
@@ -637,20 +664,44 @@ function animateUnits(t,active){
     const x=u.side
       ?(u.j%4-1.5)*1.6+Math.sin(t*2+u.phase)*.35
       :(u.j%3-1)*(.65+spread*1.15)+(Math.floor(u.j/3)-1.5)*spread*.7;
-    const z=u.side
+    let z=u.side
       ?-18+(u.j%3-1)*.8+meet*2.5-withdraw*10
       :-7.1-advance*8.1+(u.j%3-1)*(.35+spread*.5);
-    const bob=Math.abs(Math.sin(t*7+u.phase))*.045;
+    if(chapter===0){
+      z=u.side
+        ?-4.4+(u.j%3-1)*.6+meet*1.1-withdraw*5
+        :2.5-advance*5.5+(u.j%3-1)*(.35+spread*.35);
+    }
+    const bob=Math.abs(Math.sin(elapsed*7+u.phase))*.045;
     const angle=u.side?Math.PI*withdraw:Math.PI;
     posePart(unitBody,i,x,(.95+bob)*size,z,size,size,size,angle);
     posePart(unitHead,i,x,(1.43+bob)*size,z,size,size,size);
     posePart(unitTurban,i,x,(1.6+bob)*size,z,size,size,size);
     for(let k=0;k<2;k++){
       const off=k?-.12:.12;
-      posePart(unitLeg,i*2+k,x,(.34+bob)*size,z+off*size,size,size,size,angle,Math.sin(t*7+u.phase+k*Math.PI)*.45);
+      posePart(unitLeg,i*2+k,x,(.34+bob)*size,z+off*size,size,size,size,angle,Math.sin(elapsed*7+u.phase+k*Math.PI)*.45);
       const side=k?-.28:.28;
       posePart(unitArm,i*2+k,x+Math.cos(angle)*side*size,(1.0+bob)*size,z-Math.sin(angle)*side*size,
-        size,size,size,angle,Math.sin(t*8+u.phase+k*Math.PI)*.85);
+        size,size,size,angle,Math.sin(elapsed*8+u.phase+k*Math.PI)*.85);
+    }
+  });
+  unitParts.forEach(p=>p.instanceMatrix.needsUpdate=true);
+}
+function animateMarch(progress,t){
+  unitParts.forEach(p=>p.visible=true);
+  units.forEach((u,i)=>{
+    const p=Math.max(0,Math.min(1,progress-u.j*.012));
+    const pos=marchCurve.getPointAt(p),dir=marchCurve.getTangentAt(p);
+    const angle=Math.atan2(dir.x,dir.z),side=(u.j%3-1)*.65;
+    const x=pos.x+Math.cos(angle)*side,z=pos.z-Math.sin(angle)*side;
+    const size=u.side ? .001 : 1,bob=Math.abs(Math.sin(t*7+u.phase))*.035;
+    posePart(unitBody,i,x,(.95+bob)*size,z,size,size,size,angle);
+    posePart(unitHead,i,x,(1.43+bob)*size,z,size,size,size);
+    posePart(unitTurban,i,x,(1.6+bob)*size,z,size,size,size);
+    for(let k=0;k<2;k++){
+      posePart(unitLeg,i*2+k,x,(.34+bob)*size,z+(k?-.12:.12)*size,size,size,size,angle,Math.sin(t*7+u.phase+k*Math.PI)*.4);
+      posePart(unitArm,i*2+k,x+Math.cos(angle)*(k?-.28:.28)*size,(1+bob)*size,
+        z-Math.sin(angle)*(k?-.28:.28)*size,size,size,size,angle,Math.sin(t*7+u.phase+k*Math.PI)*.3);
     }
   });
   unitParts.forEach(p=>p.instanceMatrix.needsUpdate=true);
@@ -664,6 +715,7 @@ dust.visible=false;scene.add(dust);
 const dustSeeds=Array.from({length:44},()=>({x:(rand()-.5)*13,z:-15.5+(rand()-.5)*5,p:rand(),s:.2+rand()*.45}));
 function animateDust(t,active){
   dust.visible=active;if(!active)return;
+  dust.position.z=chapter===0?12.5:0;
   dustSeeds.forEach((v,i)=>{
     const p=(t*.3+v.p)%1;
     unitDummy.position.set(v.x+p*.8,.1+p*1.15,v.z);
@@ -686,6 +738,68 @@ const chapters=[
     {x:0,z:-4,label:'Fort entrance',speaker:'Shivaji Maharaj',title:'The cost of victory',text:'The Marathas regained Kondana in 1670. Tanaji Malusare lost his life in the battle. Remember him and the Mavalas who served with him.'}]}
 ];
 let chapter=0,step=0,open=false,finished=false,phase='talk',harvested=[],totalScore=0,pendingScore=0,battleTime=0,dialogKind='';
+const BATTLE_DURATION=24;
+let mavalaPower=60,lastRally=-4;
+let activityTime=0,marchCurve=null,coins=0,accessories=0,shopOpen=false;
+const bought=new Set();
+const shopItems=[
+  {name:'Water skins',cost:8,desc:'Travel supplies'},
+  {name:'Cloth packs',cost:10,desc:'Personal equipment'},
+  {name:'Woven banners',cost:12,desc:'Camp decoration'}
+];
+function openShop(){
+  shopOpen=true;open=true;keys.clear();el('shop').hidden=false;renderShop();el('shopDone').focus();
+}
+function renderShop(){
+  el('wallet').textContent=coins+' coins · Each purchase adds 2 Mavala power.';
+  el('items').replaceChildren();
+  shopItems.forEach((item,i)=>{
+    const b=document.createElement('button');
+    b.textContent=item.name+' · '+item.cost+' coins'+(bought.has(i)?' · Purchased':'');
+    b.title=item.desc;b.disabled=bought.has(i)||coins<item.cost;
+    b.onclick=()=>{
+      if(bought.has(i)||coins<item.cost)return;
+      coins-=item.cost;bought.add(i);accessories++;
+      mavalaPower=Math.min(100,mavalaPower+2);sound.event('harvest');updatePower();renderShop();
+    };
+    el('items').append(b);
+  });
+  el('shopDone').disabled=bought.size===0;
+}
+function closeShop(){
+  if(!shopOpen||!bought.size)return;
+  shopOpen=false;open=false;el('shop').hidden=true;phase='rest';ui();
+}
+function beginMarch(){
+  marchCurve=new THREE.CatmullRomCurve3([
+    player.clone(),V(3,0,10),V(3,0,-2),V(0,0,chapter===0?-3:-14)
+  ]);
+  activityTime=0;phase='march';keys.clear();sound.event('chapter');ui();
+}
+function advanceChapter(){
+  if(chapter<2){
+    chapter++;step=0;phase='talk';harvested=[];pendingScore=0;battleTime=0;victoryUntil=0;
+    lastRally=-4;activityTime=0;bought.clear();resetFields();
+    player.set(0,0,23);buildFort(chapter);intro=0;heading=0;chapterCard(chapter);
+  }else{
+    finished=true;
+    show({speaker:'Campaign complete',title:'The first three forts',text:'Your final Swarajya score is '+totalScore+' points. The Mavalas have trained, gathered supplies and completed the journey.'});
+    el('next').textContent='Play again';
+  }
+  ui();
+}
+function updatePower(){
+  el('power').textContent=mavalaPower+' / 100';
+  el('powerBar').style.width=mavalaPower+'%';
+  const cooldown=Math.max(0,Math.ceil(4-(battleTime-lastRally)));
+  el('rally').disabled=phase!=='battle'||cooldown>0||mavalaPower>=100;
+  el('rally').textContent=mavalaPower>=100?'Power full':cooldown?'Rally · '+cooldown+'s':'Rally · R';
+}
+function rally(){
+  if(phase!=='battle'||battleTime-lastRally<4||mavalaPower>=100)return;
+  mavalaPower=Math.min(100,mavalaPower+6);lastRally=battleTime;
+  sound.event('chapter');updatePower();
+}
 let victoryUntil=0;
 function secureFort(){
   for(const f of flags)f.mesh.material=mat(0xf09a32,{side:THREE.DoubleSide});
@@ -735,8 +849,12 @@ function current(){
     });
     return best;
   }
-  if(phase==='ready')return {x:0,z:-2,label:'Gather the Mavalas'};
+  if(phase==='ready')return {x:-10,z:14,label:'Base camp council'};
   if(phase==='finish')return chapters[chapter].scenes[1];
+  if(phase==='training')return {x:-9,z:-17,label:'Training house'};
+  if(phase==='shop')return {x:-3,z:-16,label:'Supply shop'};
+  if(phase==='rest')return {x:0,z:-25,label:'Fort quarters'};
+  if(phase==='depart')return {x:0,z:-4,label:'Fort gate'};
   return null;
 }
 function near(){return !!interactionTarget()}
@@ -744,14 +862,19 @@ function ui(){
   const c=chapters[chapter],s=current();
   el('title').textContent=c.name;el('subtitle').textContent=c.subtitle;
   const objectives={talk:'Speak with '+c.scenes[0].label+'.',harvest:'Harvest the three fields.',
-    ready:'Gather the Mavalas for the encounter.',battle:'The groups are engaged. Watch the encounter.',
-    finish:'Visit '+c.scenes[1].label+' to finish the chapter.'};
+    ready:'Return to base camp to plan and begin the walk.',march:'The Mavalas are walking toward '+c.name+'.',
+    battle:'The groups are engaged. Watch the encounter.',
+    finish:'Visit '+c.scenes[1].label+' to hear the outcome.',
+    training:'Visit the training house.',trainingActive:'Mavalas are training.',
+    shop:'Visit the fort supply shop.',rest:'Visit the fort quarters to rest.',restActive:'The Mavalas are resting.',
+    depart:'Return to the gate to depart.'};
   el('objective').textContent=finished?'Campaign complete.':objectives[phase];
   el('progress').textContent='Fort '+(chapter+1)+' / 3 · Harvest '+harvested.length+' / 3';
   el('score').textContent=totalScore;
   el('pending').textContent=pendingScore?'+'+pendingScore+' pending':'';
   el('encounter').hidden=phase!=='battle';
   el('enemyName').textContent=c.enemy;
+  updatePower();
 }
 function show(s){
   open=true;keys.clear();el('speaker').textContent=s.speaker;el('lineTitle').textContent=s.title;
@@ -766,28 +889,33 @@ function interact(){
     if(!fields.harvest(s.index))return;
     lastRegrowthSecond=-1;
     harvestEffect(s.x,s.z);sound.event('harvest');
-    if(!harvested.includes(s.index))harvested.push(s.index);
+    const firstHarvest=!harvested.includes(s.index);
+    if(firstHarvest)harvested.push(s.index);
+    mavalaPower=Math.min(100,mavalaPower+(firstHarvest?5:2));
     if(phase==='finish')totalScore+=10;else pendingScore+=10;
     if(phase==='harvest'&&harvested.length===plots.length)phase='ready';
     ui();return;
   }
-  if(phase==='ready'){phase='battle';battleTime=0;sound.event('battle');ui();return}
+  if(phase==='ready'){
+    dialogKind='council';
+    show({speaker:'Base camp council',title:'Journey to '+chapters[chapter].name,
+      text:'The Mavalas have gathered their supplies. At the council, Shivaji Maharaj confirms the destination and the party prepares to set out together.'});
+    el('next').textContent='Begin the walk →';return;
+  }
+  if(phase==='training'){phase='trainingActive';activityTime=0;keys.clear();sound.event('chapter');ui();return}
+  if(phase==='shop'){openShop();return}
+  if(phase==='rest'){phase='restActive';activityTime=0;keys.clear();ui();return}
+  if(phase==='depart'){advanceChapter();return}
   if(phase==='talk'||phase==='finish'){dialogKind=phase;show(s)}
 }
 function next(){
   if(!open)return;
   open=false;el('dialog').hidden=true;
   if(finished){restart();return}
-  if(dialogKind==='talk'){phase='harvest';step=1}
+  if(dialogKind==='council'){el('next').textContent='Continue →';beginMarch()}
+  else if(dialogKind==='talk'){phase='harvest';step=1}
   else if(dialogKind==='finish'){
-    if(chapter<2){
-      chapter++;step=0;phase='talk';harvested=[];pendingScore=0;battleTime=0;victoryUntil=0;resetFields();
-      player.set(0,0,23);buildFort(chapter);intro=0;heading=0;chapterCard(chapter);
-    }else{
-      finished=true;
-      show({speaker:'Campaign complete',title:'The first three forts',text:'Your final Swarajya score is '+totalScore+' points. The harvests are gathered and all three chapter encounters are complete.'});
-      el('next').textContent='Play again';
-    }
+    phase='training';
   }
   ui();
 }
@@ -795,6 +923,8 @@ function restart(){
   if(viewingFort)setFortView(false);
   chapter=0;step=0;open=false;finished=false;intro=0;heading=0;keys.clear();
   phase='talk';harvested=[];totalScore=0;pendingScore=0;battleTime=0;victoryUntil=0;dialogKind='';resetFields();
+  mavalaPower=60;lastRally=-4;activityTime=0;coins=0;accessories=0;bought.clear();shopOpen=false;
+  el('shop').hidden=true;
   player.set(0,0,23);el('dialog').hidden=true;el('next').textContent='Continue →';
   buildFort(0);ui();chapterCard(0);
 }
@@ -802,13 +932,17 @@ const keyMap={ArrowUp:'w',ArrowDown:'s',ArrowLeft:'a',ArrowRight:'d'};
 addEventListener('keydown',e=>{
   const k=keyMap[e.key]||e.key.toLowerCase();
   if(['w','a','s','d','e',' ','enter'].includes(k))e.preventDefault();
+  if(shopOpen){if(!e.repeat&&['e',' ','enter'].includes(k)&&bought.size)closeShop();return}
   if(open){if(!e.repeat&&['e',' ','enter'].includes(k))next();return}
+  if(k==='r'&&!e.repeat){rally();return}
   if(['w','a','s','d'].includes(k)){if(viewingFort)setFortView(false);victoryUntil=0;keys.add(k);intro=8}
   if(!e.repeat&&['e',' '].includes(k)){if(viewingFort)setFortView(false);intro=8;interact()}
 });
 addEventListener('keyup',e=>keys.delete(keyMap[e.key]||e.key.toLowerCase()));
 addEventListener('blur',()=>keys.clear());
 el('next').onclick=next;el('restart').onclick=restart;el('interact').onclick=interact;
+el('rally').onclick=rally;
+el('shopDone').onclick=closeShop;
 document.querySelectorAll('[data-key]').forEach(b=>{
   b.addEventListener('pointerdown',e=>{e.preventDefault();b.setPointerCapture(e.pointerId);if(viewingFort)setFortView(false);victoryUntil=0;intro=8;keys.add(b.dataset.key)});
   for(const type of ['pointerup','pointercancel','lostpointercapture'])b.addEventListener(type,()=>keys.delete(b.dataset.key));
@@ -835,18 +969,37 @@ let lastHoof=0;
 function animate(){
   const elapsed=clock.getDelta(),dt=Math.min(elapsed,.05),t=clock.elapsedTime;
   wind.value=t;intro+=elapsed;
+  if(['march','trainingActive','restActive'].includes(phase)){
+    activityTime+=Math.min(elapsed,.25);
+    const duration=phase==='march'?8:phase==='trainingActive'?8:5;
+    el('objective').textContent=(phase==='march'?'Walking to '+chapters[chapter].name:
+      phase==='trainingActive'?'Training':'Resting')+' · '+Math.max(0,Math.ceil(duration-activityTime))+'s';
+    if(phase==='march'){
+      const p=Math.min(1,activityTime/duration);
+      player.copy(marchCurve.getPointAt(p));
+      const dir=marchCurve.getTangentAt(p);heading=Math.atan2(dir.x,dir.z);
+      if(p===1){phase='battle';battleTime=0;lastRally=-4;sound.event('battle');ui()}
+    }else if(activityTime>=duration){
+      if(phase==='trainingActive'){mavalaPower=Math.min(100,mavalaPower+10);phase='shop';sound.event('complete')}
+      else{mavalaPower=Math.min(100,mavalaPower+5);phase='depart';sound.event('chapter')}
+      ui();
+    }
+  }
   if(phase==='battle'){
     battleTime+=Math.min(elapsed,.25);
-    const progress=Math.min(1,battleTime/9);
-    el('marathaBar').style.width=(100-progress*25)+'%';
-    el('enemyBar').style.width=((1-progress)*100)+'%';
+    const progress=Math.min(1,battleTime/BATTLE_DURATION);
+    el('battleClock').textContent=Math.ceil(BATTLE_DURATION-battleTime)+'s left';
+    el('marathaBar').style.width=Math.max(0,mavalaPower-progress*18)+'%';
+    el('enemyBar').style.width=(Math.pow(1-progress,mavalaPower/75)*100)+'%';
+    updatePower();
     if(progress===1){
       pendingScore+=100;
-      totalScore+=pendingScore;pendingScore=0;
+      totalScore+=pendingScore;pendingScore=0;coins+=30;
       phase='finish';step=1;sound.event('complete');secureFort();ui();
     }
   }
-  animateUnits(battleTime,phase==='battle');
+  if(phase==='march')animateMarch(Math.min(1,activityTime/8),t);
+  else animateUnits(battleTime,phase==='battle');
   animateDust(battleTime,phase==='battle');
   animateCourtyard(t);
   for(const r of [...riders,...roamers])r.root.visible=phase!=='battle';
@@ -870,7 +1023,7 @@ function animate(){
   const sy=(keys.has('s')?1:0)-(keys.has('w')?1:0);
   const norm=Math.hypot(sx,sy)||1;
   const dx=(sx*.8+sy*.6)/norm,dz=(-sx*.6+sy*.8)/norm;
-  moving=!open&&(sx!==0||sy!==0);
+  moving=!open&&!['march','trainingActive','restActive'].includes(phase)&&(sx!==0||sy!==0);
   sound.tick(moving,phase);
   if(moving){
     const x=THREE.MathUtils.clamp(player.x+dx*dt*6,-22,22);
@@ -885,6 +1038,10 @@ function animate(){
   hero.body.position.y=moving?Math.abs(Math.sin(walk))*.035:Math.sin(t*2)*.012;
   hero.legs.forEach((leg,i)=>leg.rotation.x=moving?Math.sin(walk+i*Math.PI)*.42:0);
   hero.arms.forEach((arm,i)=>arm.rotation.x=moving?Math.sin(walk+i*Math.PI)*.3:0);
+  if(phase==='trainingActive'){
+    hero.arms.forEach((arm,i)=>arm.rotation.x=Math.sin(t*2+i*Math.PI)*.7);
+    hero.legs.forEach((leg,i)=>leg.rotation.x=Math.sin(t*2+i*Math.PI)*.16);
+  }
   hero.cape.rotation.z=Math.sin(t*3)*.025;
   const s=current();
   npc.root.visible=!!s&&phase==='talk';
@@ -920,10 +1077,24 @@ function animate(){
   desired.lerp(sweep,1-blend);
   camTarget.copy(player).add(look);
   camTarget.lerp(V(0,1,-8),1-blend);
+  if(phase==='march'&&!viewingFort){
+    desired.copy(player).add(V(10,8,13));camTarget.copy(player).add(V(0,1,-2));
+  }
+  if(phase==='trainingActive'&&!viewingFort){
+    desired.set(2,8,-9);camTarget.set(-9,1.5,-20);
+  }
+  if(phase==='restActive'&&!viewingFort){
+    desired.set(12,10,-15);camTarget.set(0,1,-25);
+  }
   if(phase==='battle'&&!viewingFort){
     const a=battleTime*.06;
-    desired.set(14*Math.cos(a),12,2+5*Math.sin(a));
-    camTarget.set(0,1,-15.5);
+    if(chapter===0){
+      desired.set(14*Math.cos(a),12,12+4*Math.sin(a));
+      camTarget.set(0,1,-3);
+    }else{
+      desired.set(14*Math.cos(a),12,2+5*Math.sin(a));
+      camTarget.set(0,1,-15.5);
+    }
   }
   if(phase==='finish'&&performance.now()<victoryUntil&&!viewingFort&&!reducedMotion){
     desired.set(15,19,-13);camTarget.set(0,2,-35);

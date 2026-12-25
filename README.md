@@ -1,5 +1,7 @@
 # Swarajya — The First Three Forts
 
+Play online at [Swarajya on GitHub Pages](https://shubham-kite.github.io/GameDevelopment/).
+
 A lightweight browser story game inspired by Chhatrapati Shivaji Maharaj's early fort acquisitions. Explore a stylized 3D Sahyadri landscape across Torna, Rajgad and Kondana.
 
 The Three.js scene includes a cinematic opening camera, animated grass and banners, drifting clouds and mist, moving characters, shadows and atmospheric mountain layers. The art is procedural and takes inspiration from the interactive landscapes of [Wayfinder](https://collection.nfb.ca/interactive/wayfinder) and the storybook presentation of [Lusion's My Little Storybook](https://exp-my-little-storybook.lusion.co/).
@@ -18,9 +20,13 @@ Open `index.html` in a modern browser. No installation, server or engine is requ
 
 - Move with WASD or arrow keys.
 - Follow the gold marker and press E or Space nearby to interact.
-- Speak to the chapter character, then harvest all three fields.
-- Gather the Mavalas at the fort entrance. The animated encounter resolves automatically.
-- Visit the final story marker to advance to the next fort.
+- Speak to the chapter character at base camp, then harvest all three fields.
+- Return to camp to plan and begin the cinematic walk toward the fort. The animated encounter follows.
+- Encounters last at least 24 seconds. Torna's encounter takes place on open ground outside the fort.
+- Harvesting increases Mavala power. During an encounter, press **R** or select **Rally** to restore six power points, up to 100, with a four-second cooldown.
+- Hear the outcome, train at the pavilion, buy supplies and rest in the fort.
+- Return to the gate to depart for the next fort. This cycle repeats across all three chapters.
+- Training adds 10 power, rest adds 5, and each accessory adds 2, up to 100. Power and purchases carry into later chapters. An encounter awards 30 shop coins.
 - Each field earns 10 points and regrows two minutes after harvesting. Fields have independent real-time timers and can be harvested again while the chapter remains open.
 - Encounter completion earns 100 points. Harvest points bank when the encounter finishes, and subsequent harvests bank immediately. The campaign awards at least 390 points.
 - Touch controls appear on touch devices.

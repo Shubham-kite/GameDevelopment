@@ -5,6 +5,17 @@
 #encounter{right:18px;top:145px;width:240px}#encounter[hidden]{display:none}.morale{margin-top:7px;font-size:11px}.morale i{display:block;background:#463d31;height:7px;border-radius:5px;overflow:hidden;margin-top:3px}.morale b{display:block;height:100%;width:100%;background:#e7a34b}.morale #enemyBar{background:#b66e68}
 @media(max-width:650px){#scoreboard{left:8px;top:100px;min-width:100px}#encounter{right:8px;top:120px;width:42%}}
 #regrowth{margin-top:4px;color:#dfc8a3;font:11px/1.4 system-ui}
+#powerPanel{position:absolute;left:18px;top:285px;min-width:145px;padding:10px 14px;border:1px solid #97744a;border-radius:8px;background:#1a201ae8;font:12px system-ui;pointer-events:none}
+#powerPanel strong{display:block;color:#ffcf80;font:700 18px Georgia,serif}
+#powerPanel i{display:block;background:#463d31;height:7px;border-radius:5px;overflow:hidden;margin:4px 0}
+#powerBar{display:block;height:100%;background:#e7a34b}
+#powerPanel small{color:#dfc8a3;font-size:10px}
+#rally{pointer-events:auto;margin-top:9px;padding:6px 10px}
+#rally:disabled{opacity:.6;cursor:default}
+@media(max-width:650px){#powerPanel{left:8px;top:250px;min-width:100px;padding:7px}#powerPanel strong{font-size:15px}}
+#shop{position:absolute;inset:0;background:#101b1780;display:grid;place-items:center}
+#shop[hidden]{display:none}#items{display:grid;gap:8px;margin:12px 0 20px}
+#items button{text-align:left}#items button:disabled,#shopDone:disabled{opacity:.55;cursor:default}
 #sound{pointer-events:auto;margin-top:7px;padding:5px 9px;font:600 11px system-ui;background:#51452e;color:#ffdc9b;border:1px solid #97744a}
 #sound[aria-pressed=true]{background:#e9aa57;color:#272016}
 #fortView{pointer-events:auto;margin:7px 0 0 5px;padding:5px 9px;font:600 11px system-ui;background:#51452e;color:#ffdc9b;border:1px solid #97744a}
