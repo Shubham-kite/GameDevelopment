@@ -12,7 +12,8 @@ const assert=require('node:assert/strict');
         loader:'js',resolveDir:path.dirname(args.path),
         contents:fs.readFileSync(args.path,'utf8')+`
           globalThis.campaignTest={
-            state:()=>({phase,chapter,open,shopOpen,totalScore,mavalaPower,coins,accessories}),
+            state:()=>({phase,chapter,open,shopOpen,totalScore,mavalaPower,coins,accessories,
+              gate:sites[chapter].gate,arrival:sites[chapter].arrival}),
             visit:()=>{const s=current();player.set(s.x,0,s.z);interact()},
             next,
             shorten:()=>{if(phase==='battle')battleTime=BATTLE_DURATION-.001;
@@ -40,8 +41,10 @@ const assert=require('node:assert/strict');
       await page.evaluate(()=>campaignTest.shorten());
       await page.waitForFunction(p=>campaignTest.state().phase!==p,phase,{timeout:60000});
     };
+    const gates=new Set();
     for(let chapter=0;chapter<3;chapter++){
       assert.equal((await state()).chapter,chapter);
+      gates.add(JSON.stringify((await state()).gate));
       await visit();await next();
       for(let i=0;i<3;i++)await visit();
       assert.equal((await state()).phase,'ready');
@@ -52,8 +55,20 @@ const assert=require('node:assert/strict');
         await page.waitForTimeout(4000);await page.screenshot({path:process.env.BATTLE_SCREENSHOT});
       }
       await shorten('battle');assert.equal((await state()).phase,'finish');
+      if(process.env.FORT_SCREENSHOTS){
+        await page.evaluate(()=>setTimeout(()=>{},0));
+        await page.locator('#fortView').click();
+        await page.waitForTimeout(2500);
+        await page.screenshot({path:process.env.FORT_SCREENSHOTS+'-'+chapter+'.png'});
+        await page.locator('#fortView').click();
+      }
       await visit();await next();assert.equal((await state()).phase,'training');
-      await visit();await shorten('trainingActive');
+      await visit();
+      if(process.env.TRAINING_SCREENSHOTS){
+        await page.waitForTimeout(2000);
+        await page.screenshot({path:process.env.TRAINING_SCREENSHOTS+'-'+chapter+'.png'});
+      }
+      await shorten('trainingActive');
       assert.equal((await state()).phase,'shop');
       await visit();assert.equal((await state()).shopOpen,true);
       if(chapter===0&&process.env.INTERIOR_SCREENSHOT){
@@ -69,6 +84,7 @@ const assert=require('node:assert/strict');
       assert.equal((await state()).mavalaPower,powerBeforeDeparture);
     }
     const final=await state();
+    assert.equal(gates.size,3);
     assert.equal(final.totalScore,390);assert.equal(final.accessories,3);
     assert.equal(errors.length,0,errors.join('\n'));
     console.log('All three camp, march, encounter, training, shop, rest and departure cycles passed.');

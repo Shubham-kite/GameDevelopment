@@ -20,7 +20,7 @@ export function drawAreaMap(canvas,bounds,world,outline,player,objective){
   ctx.strokeStyle='#ffffff16';ctx.lineWidth=1;
   for(let x=-40;x<=40;x+=20)line([[x,bounds.minZ],[x,bounds.maxZ]],'#ffffff16');
   for(let z=-60;z<=50;z+=20)line([[bounds.minX,z],[bounds.maxX,z]],'#ffffff16');
-  line([world.camp,...world.route,[0,-14]],'#bda576',2);
+  line([world.camp,...world.route,world.arrival],'#bda576',2);
   line(outline,'#d0c3a0',2,true);
   world.fields.forEach(p=>dot(p,2,'#a8bd65'));
   dot(world.camp,4,'#e6ab59');

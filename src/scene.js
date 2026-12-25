@@ -50,6 +50,15 @@ const worlds=[
   {camp:[0,-55],spawn:[8,-50],turn:Math.PI/2,fields:[[-8,-58],[9,-55],[17,-48]],
     route:[[26,-48],[28,-23],[23,1],[3,9],[3,-2]],fog:0xb9b9ae,sky:0x829da9}
 ];
+// Each destination has its own entrance and courtyard landmarks.
+const sites=[
+  {gate:[0,-9.5],arrival:[0,-3],training:[-9,-17],pavilion:[-9,-20],shop:[-3,-16],rest:[0,-25]},
+  {gate:[8,-11],arrival:[8,-16],training:[-15,-24],pavilion:[-15,-27],shop:[4,-23],rest:[-7,-32]},
+  {gate:[-6,-13],arrival:[-6,-18],training:[5,-27],pavilion:[5,-30],shop:[-3,-22],rest:[0,-36]}
+];
+worlds[1].route=[[19,11],[14,1],[8,-5]];
+worlds[2].route=[[26,-48],[28,-23],[16,1],[-6,2],[-6,-7]];
+worlds.forEach((w,i)=>w.arrival=sites[i].arrival);
 const MAP={minX:-48,maxX:48,minZ:-66,maxZ:56};
 let mapOutline=[],travelRoad=null;
 function campPoint(ch,dx=0,dz=0){
@@ -148,7 +157,7 @@ function path(points,width,color,parent=landscape){
   const g=new THREE.BufferGeometry();g.setIndex(idx);g.setAttribute('position',new THREE.Float32BufferAttribute(v,3));g.computeVertexNormals();
   const m=mesh(parent,g,color,0,0,0,{side:THREE.DoubleSide});m.castShadow=false;return m;
 }
-path([[1,38],[2,24],[-2,10],[0,-8],[0,-24],[0,-38]],2.0,0xb19b70);
+const mainRoad=path([[1,38],[2,24],[-2,10],[0,-8],[0,-24],[0,-38]],2.0,0xb19b70);
 path([[-16,15],[-10,14],[-4,13],[0,12]],1.1,0xa79367);
 const courtShape=new THREE.Shape();
 [[-15,-13],[-16,-25],[-12,-36],[-5,-39],[8,-37],[15,-30],[16,-20],[11,-13]].forEach(([x,z],i)=>{
@@ -262,6 +271,17 @@ function gate(ch){
     block(fort,0,6.75,-9.5,6.8,.32,2.4,0x77796b);
     for(const x of [-2.5,0,2.5])block(fort,x,7.07,-9.5,1,.55,1.2,0x858572);
   }
+  if(ch===1){
+    // Broad stepped shoulders distinguish the capital's entrance.
+    wall(-7.2,-9.5,3.5,4.2,3.5);
+    wall(7.2,-9.5,3.5,4.2,3.5);
+    for(const x of [-7.2,7.2])tower(x,-9.5);
+  }
+  if(ch===2){
+    // An additional turn in the approach gives the ridge gate a narrow forecourt.
+    wall(-5.9,-6.6,1.4,4.3,3.2);
+    wall(5.9,-6.6,1.4,4.3,3.2);
+  }
 }
 function spur(x,z,rx,rz){
   const g=new THREE.CylinderGeometry(1,1,1,20,5);
@@ -327,6 +347,7 @@ function addWorldLandmarks(ch){
 }
 function configureWorld(ch){
   const w=worlds[ch];
+  mainRoad.visible=ch===0;courtyard.visible=ch===0;
   scene.fog.color.setHex(w.fog);
   scene.background.setHex(w.fog);
   sky.material.uniforms.top.value.setHex(w.sky);
@@ -357,7 +378,7 @@ function configureWorld(ch){
     travelRoad.traverse(o=>{if(o.geometry)o.geometry.dispose()});
   }
   travelRoad=new THREE.Group();scene.add(travelRoad);
-  path([w.camp,...w.route,[0,ch===0?-3:-14]],1.05,0xa79367,travelRoad);
+  path([w.camp,...w.route,sites[ch].arrival],1.05,0xa79367,travelRoad);
   for(const field of w.fields)path([w.camp,[(w.camp[0]+field[0])/2,(w.camp[1]+field[1])/2],field],.65,0xa79367,travelRoad);
 }
 function shrine(x,z,y=0){
@@ -429,15 +450,30 @@ function buildFort(ch){
   configureWorld(ch);planningCamp(ch);
   const outlines=[
     [[-4,-9.5],[-16,-12],[-21,-19],[-19,-31],[-12,-39],[0,-42],[15,-37],[21,-29],[16,-16],[4,-9.5]],
-    [[-4,-9.5],[-16,-13],[-24,-22],[-23,-34],[-12,-42],[3,-43],[19,-36],[25,-25],[18,-15],[4,-9.5]],
-    [[-4,-9.5],[-10,-15],[-13,-26],[-11,-38],[-4,-47],[5,-46],[12,-36],[13,-24],[10,-15],[4,-9.5]]
+    [[4,-11],[-12,-15],[-24,-22],[-23,-34],[-12,-42],[3,-43],[19,-36],[25,-25],[19,-16],[12,-11]],
+    [[-10,-13],[-14,-19],[-13,-29],[-11,-38],[-4,-47],[5,-46],[12,-36],[13,-24],[6,-18],[-2,-13]]
   ];
   const edge=outlines[ch];
   mapOutline=edge;
+  if(ch!==0){
+    const shape=new THREE.Shape();
+    edge.forEach(([x,z],i)=>i?shape.lineTo(x,-z):shape.moveTo(x,-z));
+    shape.closePath();
+    const yard=mesh(fort,new THREE.ShapeGeometry(shape),ch===1?0x998b67:0x858369,0,.025,0,{side:THREE.DoubleSide});
+    yard.rotation.x=-Math.PI/2;yard.castShadow=false;
+  }
   for(let i=0;i<edge.length-1;i++)rampart(...edge[i],...edge[i+1],3.4+(i%3)*.2);
   const bastions=[[1,3,5,7,8],[1,2,4,5,7,8],[1,3,5,8]][ch];
   for(const i of bastions)tower(...edge[i]);
+  const [gx,gz]=sites[ch].gate,dx=gx,dz=gz+9.5;
+  const childStart=fort.children.length,wallStart=walls.length,solidStart=cameraSolids.length;
   gate(ch);
+  for(const m of fort.children.slice(childStart)){m.position.x+=dx;m.position.z+=dz}
+  for(const w of walls.slice(wallStart)){
+    if(w.cx!==undefined){w.cx+=dx;w.cz+=dz}
+    else{w.x+=dx;w.z+=dz}
+  }
+  for(const s of cameraSolids.slice(solidStart)){s.x+=dx;s.z+=dz}
   banner(0,-35,0,ch===2?0x467665:0x827251);
   if(ch===0){
     // Torna's long, irregular machis extend from the central ridge.
@@ -470,13 +506,17 @@ function buildFort(ch){
     }
   }
   addWorldLandmarks(ch);
-  for(let i=0;i<4;i++)house(-14+i*4.2,5);
-  trainingHouse(-9,-20);
+  if(ch===0)for(let i=0;i<4;i++)house(-14+i*4.2,5);
+  if(ch===1)for(const [x,z] of [[-14,-18],[-19,-25],[-19,-31]])house(x,z);
+  if(ch===2)for(const [x,z] of [[8,-21],[8,-27],[6,-35]])house(x,z);
+  const site=sites[ch];
+  trainingHouse(...site.pavilion);
   // Supply counter and a small quarters building in the courtyard.
-  block(fort,-3,0,-16,1.7,.75,1.1,0x80613c);
-  block(fort,-3,.75,-16,1.9,.12,1.25,0xb19466);
-  block(fort,-2.6,.87,-16,.55,.42,.55,0x9c7545);
-  if(ch!==1)house(0,-33);
+  const [sx,sz]=site.shop;
+  block(fort,sx,0,sz,1.7,.75,1.1,0x80613c);
+  block(fort,sx,.75,sz,1.9,.12,1.25,0xb19466);
+  block(fort,sx+.4,.87,sz,.55,.42,.55,0x9c7545);
+  if(ch!==1)house(...site.rest);
   // Batch static masonry by material to keep draw calls low.
   fort.updateMatrixWorld(true);
   const animated=new Set(flags.map(f=>f.mesh)),batches=new Map();
@@ -509,7 +549,7 @@ function instances(geometry,material,transforms,cast=false){
 const trunks=[],leaves=[];
 function nearTravel(x,z){
   return worlds.some(w=>{
-    const route=[w.camp,...w.route,[0,-14]];
+    const route=[w.camp,...w.route,w.arrival];
     return route.some(([ax,az],i)=>{
       if(i===0)return Math.hypot(x-ax,z-az)<14;
       const [bx,bz]=route[i-1],dx=ax-bx,dz=az-bz;
@@ -754,7 +794,9 @@ function animateCourtyard(t){
     r.arms.forEach((arm,j)=>arm.rotation.x=Math.sin(t*8+i+j*Math.PI)*.2);
   });
   trainees.forEach((r,i)=>{
-    r.root.position.set(-11+i*1.8,.36,-19.7);
+    const [x,z]=sites[chapter].pavilion;
+    r.root.position.set(x-2+i*1.8,.36,z-.65);
+    r.root.visible=phase!=='battle';
     r.root.rotation.y=Math.PI;
     r.body.position.y=Math.abs(Math.sin(t*2+i))*.035;
     r.legs.forEach((leg,j)=>leg.rotation.x=Math.sin(t*2+i+j*Math.PI)*.14);
@@ -914,6 +956,7 @@ let chapter=0,step=0,open=false,finished=false,phase='talk',harvested=[],totalSc
 const BATTLE_DURATION=24;
 let mavalaPower=60,lastRally=-4;
 let activityTime=0,marchCurve=null,coins=0,accessories=0,shopOpen=false;
+const trainingStart=new THREE.Vector3();
 const bought=new Set();
 const shopItems=[
   {name:'Water skins',cost:8,desc:'Travel supplies'},
@@ -946,7 +989,7 @@ function closeShop(){
 function beginMarch(){
   const w=worlds[chapter];
   marchCurve=new THREE.CatmullRomCurve3([
-    player.clone(),...w.route.map(([x,z])=>V(x,0,z)),V(0,0,chapter===0?-3:-14)
+    player.clone(),...w.route.map(([x,z])=>V(x,0,z)),V(sites[chapter].arrival[0],0,sites[chapter].arrival[1])
   ]);
   activityTime=0;phase='march';keys.clear();sound.event('chapter');ui();
 }
@@ -1029,11 +1072,13 @@ function current(){
   if(phase==='ready'){
     const [x,z]=worlds[chapter].camp;return {x,z,label:'Base camp council'};
   }
-  if(phase==='finish')return chapters[chapter].scenes[1];
-  if(phase==='training')return {x:-9,z:-17,label:'Training house'};
-  if(phase==='shop')return {x:-3,z:-16,label:'Supply shop'};
-  if(phase==='rest')return {x:0,z:-25,label:'Fort quarters'};
-  if(phase==='depart')return {x:0,z:-4,label:'Fort gate'};
+  const site=sites[chapter];
+  if(phase==='finish')return {...chapters[chapter].scenes[1],
+    ...(chapter?{x:site.rest[0],z:site.rest[1]+3}:{})};
+  if(phase==='training')return {x:site.training[0],z:site.training[1],label:'Training house'};
+  if(phase==='shop')return {x:site.shop[0],z:site.shop[1],label:'Supply shop'};
+  if(phase==='rest')return {x:site.rest[0],z:site.rest[1],label:'Fort quarters'};
+  if(phase==='depart')return {x:site.gate[0],z:site.gate[1]+5.5,label:'Fort gate'};
   return null;
 }
 function near(){return !!interactionTarget()}
@@ -1081,7 +1126,11 @@ function interact(){
       text:'The Mavalas have gathered their supplies. At the council, Shivaji Maharaj confirms the destination and the party prepares to set out together.'});
     el('next').textContent='Begin the walk →';return;
   }
-  if(phase==='training'){phase='trainingActive';activityTime=0;keys.clear();sound.event('chapter');ui();return}
+  if(phase==='training'){
+    trainingStart.copy(player);
+    el('chapterCard').classList.remove('play');victoryUntil=0;
+    phase='trainingActive';activityTime=0;keys.clear();sound.event('chapter');ui();return
+  }
   if(phase==='shop'){openShop();return}
   if(phase==='rest'){phase='restActive';activityTime=0;keys.clear();ui();return}
   if(phase==='depart'){advanceChapter();return}
@@ -1144,7 +1193,6 @@ function resize(){
 }
 addEventListener('resize',resize);resize();
 const offset=V(15,15,21),look=V(0,1,0);
-const labelPosition=V(-9,5,-20);
 let lastHoof=0;
 let lastMapUpdate=0;
 function animate(){
@@ -1181,6 +1229,12 @@ function animate(){
   }
   if(phase==='march')animateMarch(Math.min(1,activityTime/8),t);
   else animateUnits(battleTime,phase==='battle');
+  if(phase==='trainingActive'){
+    const [x,z]=sites[chapter].pavilion;
+    player.copy(trainingStart).lerp(V(x+.9,.36,z+1.1),THREE.MathUtils.smoothstep(activityTime,0,1.1));
+    player.lerp(V(x+1.7,0,z+3.5),THREE.MathUtils.smoothstep(activityTime,6.8,8));
+    heading=Math.PI;
+  }
   animateDust(battleTime,phase==='battle');
   animateCourtyard(t);
   for(const r of [...riders,...roamers])r.root.visible=phase!=='battle';
@@ -1263,10 +1317,14 @@ function animate(){
     desired.copy(player).add(V(10,8,13));camTarget.copy(player).add(V(0,1,-2));
   }
   if(phase==='trainingActive'&&!viewingFort){
-    desired.set(2,8,-9);camTarget.set(-9,1.5,-20);
+    const [x,z]=sites[chapter].pavilion;
+    // Stay below the pavilion roof so the practice remains visible.
+    camTarget.set(x,1.3,z+1);
+    desired.set(x+1.35,2.25,z+7.5);
   }
   if(phase==='restActive'&&!viewingFort){
-    desired.set(12,10,-15);camTarget.set(0,1,-25);
+    const [x,z]=sites[chapter].rest;
+    desired.set(x+12,10,z+10);camTarget.set(x,1,z);
   }
   if(phase==='battle'&&!viewingFort){
     const a=battleTime*.06;
@@ -1290,6 +1348,7 @@ function animate(){
   const playerCamera=!viewingFort&&!['march','battle','trainingActive','restActive'].includes(phase)&&
     !(phase==='finish'&&performance.now()<victoryUntil&&!reducedMotion&&!open);
   document.body.classList.toggle('interacting',open);
+  document.body.classList.toggle('training-session',phase==='trainingActive'&&!viewingFort);
   let cameraAnchor=null;
   if(playerCamera){
     cameraAnchor=player.clone().add(V(0,1.4,0));
@@ -1305,6 +1364,18 @@ function animate(){
     const safe=chooseCamera(cameraAnchor,desired,cameraSolids);
     desired.set(safe.x,safe.y,safe.z);
   }
+  const trainingView=!viewingFort&&(phase==='trainingActive'||
+    (phase==='training'&&nearby?.label==='Training house'));
+  if(trainingView){
+    const [x,z]=sites[chapter].pavilion;
+    if(phase==='training'){
+      camTarget.set(x*.65+player.x*.35,1.3,z*.65+player.z*.35);
+      desired.set(x+1.35,2.25,z+7.5);
+    }
+    cameraAnchor=camTarget.clone();
+    const safe=chooseCamera(cameraAnchor,desired,cameraSolids);
+    desired.set(safe.x,safe.y,safe.z);
+  }
   camera.position.lerp(desired,1-Math.exp(-Math.min(elapsed,1)*3.4));
   if(cameraAnchor){
     const safe=clipCamera(cameraAnchor,camera.position,cameraSolids);
@@ -1312,9 +1383,10 @@ function animate(){
   }
   camera.lookAt(camTarget);
   camera.updateMatrixWorld();
-  const label=labelPosition.clone().project(camera),labelEl=el('trainingLabel');
+  const [tx,tz]=sites[chapter].pavilion;
+  const label=V(tx,5,tz).project(camera),labelEl=el('trainingLabel');
   const showLabel=!open&&label.z<1&&Math.abs(label.x)<.95&&Math.abs(label.y)<.9&&
-    (viewingFort||player.distanceTo(V(-9,0,-20))<15);
+    (viewingFort||player.distanceTo(V(tx,0,tz))<15);
   labelEl.hidden=!showLabel;
   if(showLabel){labelEl.style.left=(label.x*.5+.5)*innerWidth+'px';labelEl.style.top=(-label.y*.5+.5)*innerHeight+'px'}
   const target=interactionTarget();
