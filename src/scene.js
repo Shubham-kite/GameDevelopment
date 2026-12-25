@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import {createFieldTimers} from './fields.mjs';
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
 
 const canvas = document.getElementById('world');
@@ -402,6 +403,33 @@ const chapters=[
     {x:0,z:-4,label:'Fort entrance',speaker:'Shivaji Maharaj',title:'The cost of victory',text:'The Marathas regained Kondana in 1670. Tanaji Malusare lost his life in the battle. Remember him and the Mavalas who served with him.'}]}
 ];
 let chapter=0,step=0,open=false,finished=false,phase='talk',harvested=[],totalScore=0,pendingScore=0,battleTime=0,dialogKind='';
+const fields=createFieldTimers(plots.length);
+let lastRegrowthSecond=-1;
+function resetFields(){fields.reset();lastRegrowthSecond=-1}
+function fieldRipe(i,now=Date.now()){return fields.ripe(i,now)}
+function nearbyField(){
+  if(!['harvest','ready','finish'].includes(phase)||open||finished)return null;
+  let best=null,dist=3.5;
+  plots.forEach((p,i)=>{
+    const d=Math.hypot(player.x-p.x,player.z-p.z);
+    if(fieldRipe(i)&&d<dist){best={...p,index:i,label:'Harvest field '+(i+1),field:true};dist=d}
+  });
+  return best;
+}
+function interactionTarget(){
+  const s=current();
+  if(s&&Math.hypot(player.x-s.x,player.z-s.z)<3.5)return s;
+  return nearbyField();
+}
+function updateRegrowth(now){
+  const second=Math.floor(now/1000);
+  if(second===lastRegrowthSecond)return;
+  lastRegrowthSecond=second;
+  const {ready,next}=fields.status(now);
+  const remaining=next===null?0:Math.max(0,Math.ceil((next-now)/1000));
+  const timer=next!==null?' · Next '+Math.floor(remaining/60)+':'+String(remaining%60).padStart(2,'0'):'';
+  el('regrowth').textContent='Fields ready '+ready+' / '+plots.length+timer;
+}
 const player=V(0,0,23), keys=new Set(), camTarget=V(0,0,0), desired=V(0,0,0);
 let intro=0,walk=0,heading=0,moving=false;
 function current(){
@@ -410,7 +438,7 @@ function current(){
     let best=null,dist=Infinity;
     plots.forEach((p,i)=>{
       const d=Math.hypot(player.x-p.x,player.z-p.z);
-      if(!harvested.includes(i)&&d<dist){best={...p,label:'Harvest field '+(i+1),index:i};dist=d}
+      if(!harvested.includes(i)&&d<dist){best={...p,label:'Harvest field '+(i+1),index:i,field:true};dist=d}
     });
     return best;
   }
@@ -418,7 +446,7 @@ function current(){
   if(phase==='finish')return chapters[chapter].scenes[1];
   return null;
 }
-function near(){const s=current();return s&&Math.hypot(player.x-s.x,player.z-s.z)<3.5}
+function near(){return !!interactionTarget()}
 function ui(){
   const c=chapters[chapter],s=current();
   el('title').textContent=c.name;el('subtitle').textContent=c.subtitle;
@@ -437,11 +465,15 @@ function show(s){
   el('line').textContent=s.text;el('dialog').hidden=false;el('next').focus();
 }
 function interact(){
-  if(open||!near())return;
-  const s=current();
-  if(phase==='harvest'){
-    harvested.push(s.index);pendingScore+=10;
-    if(harvested.length===plots.length)phase='ready';
+  if(open)return;
+  const s=interactionTarget();
+  if(!s)return;
+  if(s.field){
+    if(!fields.harvest(s.index))return;
+    lastRegrowthSecond=-1;
+    if(!harvested.includes(s.index))harvested.push(s.index);
+    if(phase==='finish')totalScore+=10;else pendingScore+=10;
+    if(phase==='harvest'&&harvested.length===plots.length)phase='ready';
     ui();return;
   }
   if(phase==='ready'){phase='battle';battleTime=0;ui();return}
@@ -454,7 +486,7 @@ function next(){
   if(dialogKind==='talk'){phase='harvest';step=1}
   else if(dialogKind==='finish'){
     if(chapter<2){
-      chapter++;step=0;phase='talk';harvested=[];pendingScore=0;battleTime=0;
+      chapter++;step=0;phase='talk';harvested=[];pendingScore=0;battleTime=0;resetFields();
       player.set(0,0,23);buildFort(chapter);intro=0;heading=0;
     }else{
       finished=true;
@@ -466,7 +498,7 @@ function next(){
 }
 function restart(){
   chapter=0;step=0;open=false;finished=false;intro=0;heading=0;keys.clear();
-  phase='talk';harvested=[];totalScore=0;pendingScore=0;battleTime=0;dialogKind='';
+  phase='talk';harvested=[];totalScore=0;pendingScore=0;battleTime=0;dialogKind='';resetFields();
   player.set(0,0,23);el('dialog').hidden=true;el('next').textContent='Continue →';
   buildFort(0);ui();
 }
@@ -509,7 +541,11 @@ function animate(){
     }
   }
   animateUnits(battleTime,phase==='battle');
-  cropGroups.forEach((g,i)=>g.scale.y=harvested.includes(i) ? .12 : 1);
+  const now=Date.now();
+  updateRegrowth(now);
+  cropGroups.forEach((g,i)=>{
+    g.scale.y=fields.growth(i,now);
+  });
   const sx=(keys.has('d')?1:0)-(keys.has('a')?1:0);
   const sy=(keys.has('s')?1:0)-(keys.has('w')?1:0);
   const norm=Math.hypot(sx,sy)||1;
@@ -563,7 +599,9 @@ function animate(){
   camTarget.copy(player).add(look);
   camTarget.lerp(V(0,1,-12),1-blend);
   camera.lookAt(camTarget);
-  el('prompt').hidden=!(near()&&!open);
+  const target=interactionTarget();
+  el('prompt').textContent=target&&target.field?'E · Harvest +10':'E · Interact';
+  el('prompt').hidden=!(target&&!open);
   renderer.render(scene,camera);
   requestAnimationFrame(animate);
 }

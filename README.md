@@ -13,7 +13,8 @@ Open `index.html` in a modern browser. No installation, server or engine is requ
 - Speak to the chapter character, then harvest all three fields.
 - Gather the Mavalas at the fort entrance. The animated encounter resolves automatically.
 - Visit the final story marker to advance to the next fort.
-- Each field earns 10 pending points and encounter completion earns 100. Points bank after both activities finish. The full campaign awards 390 points.
+- Each field earns 10 points and regrows two minutes after harvesting. Fields have independent real-time timers and can be harvested again while the chapter remains open.
+- Encounter completion earns 100 points. Harvest points bank when the encounter finishes, and subsequent harvests bank immediately. The campaign awards at least 390 points.
 - Touch controls appear on touch devices.
 - Restart resets the campaign.
 

@@ -4,3 +4,4 @@
 #scoreboard{left:18px;top:125px;min-width:145px}#score{font:700 26px Georgia,serif;color:#ffcf80;margin-right:8px}#pending{font-size:12px;color:#dfc8a3}
 #encounter{right:18px;top:145px;width:240px}#encounter[hidden]{display:none}.morale{margin-top:7px;font-size:11px}.morale i{display:block;background:#463d31;height:7px;border-radius:5px;overflow:hidden;margin-top:3px}.morale b{display:block;height:100%;width:100%;background:#e7a34b}.morale #enemyBar{background:#b66e68}
 @media(max-width:650px){#scoreboard{left:8px;top:100px;min-width:100px}#encounter{right:8px;top:120px;width:42%}}
+#regrowth{margin-top:4px;color:#dfc8a3;font:11px/1.4 system-ui}
