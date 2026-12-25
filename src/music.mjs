@@ -1,6 +1,16 @@
-// Original, generative score. The pitch set and rhythms are inspired by
-// Hindustani pentatonic melody and the sound of Maharashtrian folk percussion.
+// Original, generative score. The pitch set follows Bhupali — a Hindustani
+// pentatonic raga (Sa Re Ga Pa Dha) — with a recurring Swarajya theme,
+// a tanpura-like drone and dholak percussion that changes with the campaign phase.
 const SCALE=[0,2,4,7,9];
+
+// Chapter tonal centres: Torna, Rajgad, Sinhagad — rising as the campaign grows.
+const CHAPTER_ROOTS=[60,62,64];
+
+// The Swarajya theme: a short, repeating motive in scale degrees relative to root.
+const THEME=[
+  [0,0,3],[2,1,2],[4,2,3],[2,1,1],[0,2,2],[4,1,2],[2,0,3],[0,3,4]
+];
+
 const PHRASES={
   hills:[
     [[0,0,3],[3,1,2],[5,2,3],[9,3,3]],
@@ -27,6 +37,7 @@ const PHRASES={
     [[0,1,3],[4,2,3],[8,0,7]]
   ]
 };
+
 const MODES={
   hills:{steps:12,step:60/76/3,drums:[0,6,9],high:[3,5,8,11]},
   journey:{steps:16,step:60/96/4,drums:[0,6,8,14],high:[2,4,7,10,12,15]},
@@ -68,7 +79,7 @@ export class StoryMusic{
     gain.gain.setValueAtTime(.0001,t);
     gain.gain.setTargetAtTime(1,t,.3);
     gain.connect(this.output);gain.connect(this.reverb);
-    this.layer={key,gain,mode,root:[62,64,60][chapter]??62,bar:0,next:t+.06};
+    this.layer={key,gain,mode,root:CHAPTER_ROOTS[chapter]??62,bar:0,next:t+.06};
   }
   // A soft, breathy flute with a short pitch approach and gentle vibrato.
   flute(layer,n,t,d,volume){
@@ -106,30 +117,57 @@ export class StoryMusic{
     }
     oscs[0][0].onended=()=>{for(const [o,h] of oscs){o.disconnect();h.disconnect()}g.disconnect()};
   }
-  // Low membrane resonance and a filtered, short high percussion stroke.
-  drum(layer,t,high=false,level=1){
+  // Tanpura-like drone: root, fifth and octave sustain through the bar.
+  drone(layer,root,t,decay){
+    this.pluck(layer,root-12,t,.04,decay);
+    this.pluck(layer,root-7,t+.02,.032,decay*.85);
+    this.pluck(layer,root,t+.04,.025,decay*.7);
+  }
+  // The Swarajya theme, a short recurring motive in the upper register.
+  theme(layer,root,t){
+    const m=MODES[layer.mode],step=m.step;
+    for(const [at,degree,length] of THEME){
+      const time=t+at*step,duration=Math.max(.2,length*step*.9);
+      this.flute(layer,midi(root,degree)+12,time,duration,.045);
+    }
+  }
+  // Dholak: 'na' is the low bass stroke, 'tin' the higher treble snap.
+  dholak(layer,t,type,level=1){
     const c=this.ctx,g=c.createGain();g.connect(layer.gain);
-    const d=high?.12:.31;
-    g.gain.setValueAtTime(.0001,t);
-    g.gain.exponentialRampToValueAtTime((high?.085:.23)*level,t+.009);
-    g.gain.exponentialRampToValueAtTime(.0001,t+d);
-    const o=c.createOscillator();o.type='sine';
-    o.frequency.setValueAtTime(high?360:145,t);
-    o.frequency.exponentialRampToValueAtTime(high?205:59,t+d*.8);
-    o.connect(g);o.start(t);o.stop(t+d+.01);
-    const noise=c.createBufferSource(),filter=c.createBiquadFilter(),ng=c.createGain();
-    noise.buffer=this.noise;filter.type='bandpass';filter.frequency.value=high?2300:720;
-    filter.Q.value=high?1.1:.7;ng.gain.value=high?.55:.18;
-    noise.connect(filter);filter.connect(ng);ng.connect(g);
-    noise.start(t,.3,.08);noise.onended=()=>{noise.disconnect();filter.disconnect();ng.disconnect()};
-    o.onended=()=>{o.disconnect();g.disconnect()};
+    if(type==='na'){
+      const d=.3;
+      g.gain.setValueAtTime(.0001,t);
+      g.gain.exponentialRampToValueAtTime(.14*level,t+.01);
+      g.gain.exponentialRampToValueAtTime(.0001,t+d);
+      const o=c.createOscillator();o.type='sine';
+      o.frequency.setValueAtTime(90,t);
+      o.frequency.exponentialRampToValueAtTime(55,t+d);
+      o.connect(g);o.start(t);o.stop(t+d+.01);
+      o.onended=()=>{o.disconnect();g.disconnect()};
+    }else{
+      const d=.11;
+      g.gain.setValueAtTime(.0001,t);
+      g.gain.exponentialRampToValueAtTime(.09*level,t+.008);
+      g.gain.exponentialRampToValueAtTime(.0001,t+d);
+      const o=c.createOscillator();o.type='sine';
+      o.frequency.setValueAtTime(340,t);
+      o.frequency.exponentialRampToValueAtTime(270,t+d);
+      o.connect(g);o.start(t);o.stop(t+d+.01);
+      const noise=c.createBufferSource(),filter=c.createBiquadFilter(),ng=c.createGain();
+      noise.buffer=this.noise;filter.type='bandpass';filter.frequency.value=3200;filter.Q.value=1;
+      ng.gain.value=.45*level;
+      noise.connect(filter);filter.connect(ng);ng.connect(g);
+      noise.start(t,.3,.08);noise.onended=()=>{noise.disconnect();filter.disconnect();ng.disconnect()};
+      o.onended=()=>{o.disconnect();g.disconnect()};
+    }
   }
   schedule(layer){
     const {mode,root}=layer,m=MODES[mode],barTime=m.steps*m.step;
     const t=layer.next,phrase=PHRASES[mode][layer.bar%4];
-    // Quiet drone and plucked tonic/fifth keep the score grounded.
-    this.pluck(layer,root-12,t,.055,Math.min(2.8,barTime*.95));
-    this.pluck(layer,root-5,t+m.step*6,.042,1.4);
+    // Tanpura drone sustains through each bar.
+    this.drone(layer,root,t,Math.min(3,barTime*.95));
+    // The Swarajya theme returns once every four bars.
+    if(layer.bar%4===0)this.theme(layer,root,t);
     for(const [at,degree,length] of phrase){
       const time=t+at*m.step,duration=Math.max(.15,length*m.step*.88);
       this.flute(layer,midi(root,degree)+12,time,duration,mode==='encounter'?.075:.09);
@@ -138,8 +176,8 @@ export class StoryMusic{
       if(mode!=='hills'||at%6===0)
         this.pluck(layer,midi(root,[0,3,1,3][(at/3+layer.bar)%4]),t+at*m.step,.045,.65);
     }
-    for(const at of m.drums)this.drum(layer,t+at*m.step,false,mode==='hills'?.35:.75);
-    for(const at of m.high)this.drum(layer,t+at*m.step,true,mode==='hills'?.25:.6);
+    for(const at of m.drums)this.dholak(layer,t+at*m.step,'na',mode==='hills'?.35:.75);
+    for(const at of m.high)this.dholak(layer,t+at*m.step,'tin',mode==='hills'?.25:.6);
     layer.next+=barTime;layer.bar++;
   }
   tick(phase,chapter){
