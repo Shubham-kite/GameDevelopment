@@ -2,7 +2,13 @@
 
 A lightweight browser story game inspired by Chhatrapati Shivaji Maharaj's early fort acquisitions. Explore a stylized 3D Sahyadri landscape across Torna, Rajgad and Kondana.
 
-The Three.js scene includes a cinematic opening camera, animated grass and banners, drifting clouds, moving characters, shadows and atmospheric mountain layers. The art is procedural and serves as a prototype for the more detailed storybook style of [Lusion's My Little Storybook](https://exp-my-little-storybook.lusion.co/).
+The Three.js scene includes a cinematic opening camera, animated grass and banners, drifting clouds and mist, moving characters, shadows and atmospheric mountain layers. The art is procedural and takes inspiration from the interactive landscapes of [Wayfinder](https://collection.nfb.ca/interactive/wayfinder) and the storybook presentation of [Lusion's My Little Storybook](https://exp-my-little-storybook.lusion.co/).
+
+Each fort has a different ridge outline and stone landmarks. Torna features extended machis, Rajgad includes a raised citadel and lake, and Sinhagad features steep shoulders and reservoirs. These are stylized interpretations of the sites, not surveyed reconstructions. Architectural references include Maharashtra Tourism's pages for [Torna](https://maharashtratourism.gov.in/fort/torna/), [Rajgad](https://maharashtratourism.gov.in/fort/rajgad/) and [Sinhagad](https://maharashtratourism.gov.in/fort/sinhagad/).
+
+Select **Sound off** in the game to enable the original synthesized soundscape. Wind, birds, footsteps, harvest cues and encounter rhythms respond to gameplay. Audio starts only after you enable it.
+
+Select **View fort** for a slow aerial view. Move or select **Return to player** to resume exploration.
 
 ## Play
 
@@ -23,6 +29,7 @@ Open `index.html` in a modern browser. No installation, server or engine is requ
 - `index.html` — game page and interface
 - `style.css` — interface styling
 - `src/scene.js` — Three.js scene, movement and story progression
+- `src/audio.mjs` — procedural audio and interaction cues
 - `dist/game.js` — bundled game, ready to open offline
 - `Swarajya-Story.md` — expanded narrative and historical references
 

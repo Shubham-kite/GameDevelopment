@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import {createFieldTimers} from './fields.mjs';
+import {Soundscape} from './audio.mjs';
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
 
 const canvas = document.getElementById('world');
@@ -15,6 +16,27 @@ scene.fog = new THREE.FogExp2(0xd3b79a, .0065);
 const camera = new THREE.PerspectiveCamera(48, 1, .1, 450);
 const clock = new THREE.Clock();
 const el = id => document.getElementById(id);
+const sound=new Soundscape();
+el('sound').onclick=async()=>{
+  try{
+    const enabled=await sound.toggle();
+    el('sound').textContent=enabled?'Sound on':'Sound off';
+    el('sound').setAttribute('aria-pressed',String(enabled));
+    if(enabled)sound.event('chapter');
+  }catch{
+    el('sound').textContent='Sound unavailable';
+    el('sound').disabled=true;
+  }
+};
+const reducedMotion=matchMedia('(prefers-reduced-motion: reduce)').matches;
+let viewingFort=false,viewStart=0;
+function setFortView(value){
+  viewingFort=value;viewStart=performance.now()/1000;
+  el('fortView').textContent=value?'Return to player':'View fort';
+  el('fortView').setAttribute('aria-pressed',String(value));
+  if(value)sound.event('chapter');
+}
+el('fortView').onclick=()=>setFortView(!viewingFort);
 let seed = 17;
 function rand(){seed=(seed*1664525+1013904223)>>>0;return seed/4294967296}
 const V = (x,y,z) => new THREE.Vector3(x,y,z);
@@ -112,11 +134,31 @@ function path(points,width,color){
 }
 path([[1,38],[2,24],[-2,10],[0,-8],[0,-24],[0,-38]],2.0,0xb19b70);
 path([[-16,15],[-10,14],[-4,13],[0,12]],1.1,0xa79367);
-block(landscape,0,.015,-25,30,.025,26,0x9b8b63);
+const courtShape=new THREE.Shape();
+[[-15,-13],[-16,-25],[-12,-36],[-5,-39],[8,-37],[15,-30],[16,-20],[11,-13]].forEach(([x,z],i)=>{
+  if(i===0)courtShape.moveTo(x,-z);else courtShape.lineTo(x,-z);
+});
+courtShape.closePath();
+const courtyard=mesh(landscape,new THREE.ShapeGeometry(courtShape),0x9b8b63,0,.025,0,{side:THREE.DoubleSide});
+courtyard.rotation.x=-Math.PI/2;courtyard.castShadow=false;
 
 let fort=new THREE.Group();scene.add(fort);
 let flags=[], walls=[];
 const stoneColors=[0x77796b,0x858473,0x92907c,0x6e7265,0x9a9682];
+// Subtle, original basalt grain, generated locally for the masonry.
+const stoneCanvas=document.createElement('canvas');
+stoneCanvas.width=stoneCanvas.height=128;
+const stoneCtx=stoneCanvas.getContext('2d'),grain=stoneCtx.createImageData(128,128);
+for(let i=0;i<grain.data.length;i+=4){
+  const v=205+Math.floor(rand()*50);
+  grain.data.set([v,v,v,255],i);
+}
+stoneCtx.putImageData(grain,0,0);
+const stoneTexture=new THREE.CanvasTexture(stoneCanvas);
+stoneTexture.colorSpace=THREE.SRGBColorSpace;
+for(const c of [...stoneColors,0x555b50,0x858572]){
+  const m=mat(c);m.map=stoneTexture;m.needsUpdate=true;
+}
 function wall(x,z,w,d,h){
   walls.push({x:x-w/2,z:z-d/2,w,d});
   block(fort,x,0,z,w,h,d,0x555b50);
@@ -136,9 +178,83 @@ function wall(x,z,w,d,h){
     block(fort,x+(longX?a:0),h,z+(longX?0:a),longX?.88:w,.75,longX?d:.88,0x858572);
   }
 }
+function rampart(ax,az,bx,bz,h=3.6){
+  const dx=bx-ax,dz=bz-az,L=Math.hypot(dx,dz),angle=-Math.atan2(dz,dx);
+  walls.push({ax,az,bx,bz,r:1.0});
+  function stoneAt(t,y,w,hh,d,c){
+    const m=block(fort,ax+dx*t,y,az+dz*t,w,hh,d,c);m.rotation.y=angle;
+  }
+  stoneAt(.5,0,L+.25,h,1.25,0x555b50);
+  // A wider plinth follows the ridge beneath the courses.
+  stoneAt(.5,0,L+.3,.7,1.85,0x77796b);
+  for(let row=1;row<Math.floor(h/.65);row++){
+    let at=0;
+    while(at<L-.03){
+      const len=Math.min(L-at, .95+rand()*.95);
+      stoneAt((at+len/2)/L,row*.65,len-.035,.62,1.29,stoneColors[Math.floor(rand()*stoneColors.length)]);
+      at+=len;
+    }
+  }
+  const n=Math.max(1,Math.floor(L/1.65));
+  for(let i=0;i<n;i++)stoneAt((i+.5)/n,h,.85,.65+rand()*.15,1.25,0x858572);
+}
 function tower(x,z){
-  wall(x,z,3.6,3.6,5.76);
-  block(fort,x,5.7,z,4,.35,4,0x99947d);
+  walls.push({cx:x,cz:z,r:2.1});
+  cone(fort,x,0,z,1.9,2.6,1.1,0x77796b,16);
+  cone(fort,x,1.1,z,1.85,1.95,4.2,0x555b50,16);
+  for(let row=0;row<6;row++){
+    const r=1.98-row*.018;
+    for(let j=0;j<14;j++){
+      const a=(j+(row%2)*.5)/14*Math.PI*2;
+      const m=block(fort,x+Math.cos(a)*r,1.15+row*.68,z+Math.sin(a)*r,.86,.64,.2,
+        stoneColors[Math.floor(rand()*stoneColors.length)]);
+      m.rotation.y=-a-Math.PI/2;
+    }
+  }
+  cone(fort,x,5.25,z,2.18,2.05,.3,0x858572,16);
+  for(let j=0;j<10;j++){
+    const a=j/10*Math.PI*2;
+    const m=block(fort,x+Math.cos(a)*1.8,5.55,z+Math.sin(a)*1.8,.8,.7,.65,0x858572);
+    m.rotation.y=-a-Math.PI/2;
+  }
+}
+function gate(){
+  wall(-4.2,-9.5,1.5,3.2,4.8);wall(4.2,-9.5,1.5,3.2,4.8);
+  // Individual basalt voussoirs give the doorway a rounded arch.
+  for(let i=0;i<13;i++){
+    const a=i/13*Math.PI,b=(i+1)/13*Math.PI-.008,s=new THREE.Shape();
+    s.moveTo(Math.cos(a)*2.75,Math.sin(a)*2.75);
+    for(let j=1;j<=3;j++){const t=a+(b-a)*j/3;s.lineTo(Math.cos(t)*2.75,Math.sin(t)*2.75)}
+    for(let j=3;j>=0;j--){const t=a+(b-a)*j/3;s.lineTo(Math.cos(t)*3.65,Math.sin(t)*3.65)}
+    s.closePath();
+    mesh(fort,new THREE.ExtrudeGeometry(s,{depth:3,bevelEnabled:false}),stoneColors[i%stoneColors.length],0,2.1,-11);
+  }
+  block(fort,0,5.65,-9.5,9.6,.45,3.3,0x858572);
+  for(let x=-4;x<=4;x+=1.6)block(fort,x,6.1,-9.5,.85,.65,1.3,0x858572);
+}
+function spur(x,z,rx,rz){
+  const g=new THREE.CylinderGeometry(1,1,1,20,5);
+  const p=g.attributes.position;
+  for(let i=0;i<p.count;i++){
+    const px=p.getX(i),pz=p.getZ(i),t=p.getY(i)+.5,a=Math.atan2(pz,px);
+    const r=(1.35-.36*t)*(1+.08*Math.sin(a*5)+.06*Math.cos(a*3));
+    p.setXYZ(i,px*rx*r,-22+t*21+Math.sin(a*4)*t*.35,pz*rz*r);
+  }
+  g.computeVertexNormals();mesh(fort,g,0x666554,x,0,z);
+  const cap=mesh(fort,new THREE.CylinderGeometry(1,1,.35,20),0x758846,x,-.9,z);
+  cap.scale.set(rx*.96,1,rz*.96);
+}
+function shrine(x,z,y=0){
+  block(fort,x,y,z,4.2,.32,4.2,0x858572);
+  block(fort,x,y+.32,z,3.4,1.8,3.4,0x92907c);
+  block(fort,x,y+.35,z+1.72,1.1,1.45,.12,0x4c4d42);
+  for(let i=0;i<4;i++){
+    const r=2.55-i*.46;
+    const tier=cone(fort,x,y+2.12+i*.68,z,r*.78,r,.7,0x858473,4);
+    tier.rotation.y=Math.PI/4;
+    block(fort,x,y+2.1+i*.68,z,r*1.42,.11,r*1.42,0x9a9682);
+  }
+  cone(fort,x,y+4.9,z,.06,.28,.5,0xb49252,8);
 }
 function banner(x,z,y){
   cone(fort,x,y,z,.055,.075,4,0x6c4930,6);
@@ -161,22 +277,46 @@ function buildFort(ch){
   scene.remove(fort);
   fort.traverse(o=>{if(o.geometry&&o.geometry!==cube)o.geometry.dispose()});
   fort=new THREE.Group();scene.add(fort);walls=[];flags=[];
-  wall(0,-40,36,1.2,3.6);wall(-17.4,-24,1.2,31,3.6);wall(17.4,-24,1.2,31,3.6);
-  wall(-11,-9.5,14,1.2,3.6);wall(11,-9.5,14,1.2,3.6);
-  for(const x of [-17.4,17.4])for(const z of [-39.5,-9.5])tower(x,z);
-  wall(-4.3,-9.5,1.1,3,5);wall(4.3,-9.5,1.1,3,5);
-  block(fort,0,4.4,-9.5,9.7,1.0,3,0x797968);
-  banner(0,-33,0);
-  for(let i=0;i<4;i++)house(-14+i*4.2,5);
+  const outlines=[
+    [[-4,-9.5],[-13,-12],[-17,-20],[-15,-30],[-10,-39],[0,-41],[11,-37],[16,-29],[14,-17],[4,-9.5]],
+    [[-4,-9.5],[-13,-13],[-18,-22],[-17,-32],[-9,-40],[2,-41],[13,-35],[18,-25],[15,-16],[4,-9.5]],
+    [[-4,-9.5],[-12,-13],[-16,-23],[-13,-34],[-5,-40],[5,-40],[13,-33],[16,-22],[12,-14],[4,-9.5]]
+  ];
+  const edge=outlines[ch];
+  for(let i=0;i<edge.length-1;i++)rampart(...edge[i],...edge[i+1],3.4+(i%3)*.2);
+  for(const i of [1,3,5,7,8])tower(...edge[i]);
+  gate();
+  banner(0,-35,0);
+  if(ch===0){
+    // Torna's long, irregular machis extend from the central ridge.
+    spur(-29,-24,8,18);spur(28,-29,7,16);
+    rampart(-17,-20,-24,-16,2.4);rampart(-24,-16,-32,-19,2.4);
+    rampart(16,-26,25,-22,2.4);rampart(25,-22,32,-30,2.4);
+    tower(-31,-19);tower(31,-30);
+    shrine(-9,-29);
+  }
   if(ch===1){
-    block(fort,0,0,-33,12,3.0,8,0xb6a27d);
-    block(fort,0,3,-33,13,.4,9,0x8e5339);
-    for(let x=-5;x<=5;x+=2)cone(fort,x,0,-28.4,.2,.26,3.1,0x7e5d3c);
+    // Rajgad's raised Balekilla, temple and lake are inspired by its landmarks.
+    spur(-30,-22,8,20);spur(30,-24,8,21);
+    rampart(-17,-24,-30,-28,2.5);rampart(17,-24,30,-27,2.5);
+    block(fort,-7,0,-33,9,1.6,8,0x77796b);
+    block(fort,-7,1.6,-33,9.4,.28,8.4,0x858572);
+    shrine(-7,-33,1.9);
+    const bank=mesh(fort,new THREE.CylinderGeometry(1,1,.25,20),0x77796b,8,.12,-27);
+    bank.scale.set(4.8,1,6);
+    const lake=mesh(fort,new THREE.CylinderGeometry(1,1,.08,20),0x668c88,8,.28,-27);
+    lake.scale.set(4.4,1,5.5);
   }
   if(ch===2){
-    for(let i=0;i<5;i++)house(10,-16-i*4.3);
-    banner(-17,-39,5.8);
+    // Sinhagad's steep basalt shoulders and water reservoirs.
+    spur(-27,-26,6,21);spur(27,-27,6,20);
+    shrine(-9,-31);
+    for(let i=0;i<3;i++){
+      block(fort,8,0,-23-i*3.8,4,.35,3.1,0x77796b);
+      block(fort,8,.35,-23-i*3.8,3.4,.06,2.5,0x668c88);
+    }
   }
+  for(let i=0;i<4;i++)house(-14+i*4.2,5);
   // Batch static masonry by material to keep draw calls low.
   fort.updateMatrixWorld(true);
   const animated=new Set(flags.map(f=>f.mesh)),batches=new Map();
@@ -297,6 +437,37 @@ for(let i=0;i<moteCount;i++)motePos.push((rand()-.5)*48,rand()*6,(rand()-.5)*80)
 moteGeo.setAttribute('position',new THREE.Float32BufferAttribute(motePos,3));
 const motes=new THREE.Points(moteGeo,new THREE.PointsMaterial({color:0xffdb8a,size:.065,transparent:true,opacity:.75,depthWrite:false}));
 scene.add(motes);
+
+// Painted mist sheets drift across the valleys beyond the playable ridge.
+const mistCanvas=document.createElement('canvas');mistCanvas.width=256;mistCanvas.height=64;
+const mistCtx=mistCanvas.getContext('2d'),mistGrad=mistCtx.createRadialGradient(128,32,0,128,32,125);
+mistGrad.addColorStop(0,'rgba(240,222,190,.55)');mistGrad.addColorStop(1,'rgba(240,222,190,0)');
+mistCtx.fillStyle=mistGrad;mistCtx.fillRect(0,0,256,64);
+const mistTex=new THREE.CanvasTexture(mistCanvas);mistTex.colorSpace=THREE.SRGBColorSpace;
+const mistMat=new THREE.SpriteMaterial({map:mistTex,transparent:true,opacity:.38,depthWrite:false});
+const mist=[];
+for(let i=0;i<22;i++){
+  const a=i/22*Math.PI*2,r=43+rand()*35;
+  const m=new THREE.Sprite(mistMat),x=Math.cos(a)*r,z=Math.sin(a)*r;
+  m.position.set(x,-5+rand()*8,z);m.scale.set(20+rand()*23,2+rand()*3,1);
+  scene.add(m);mist.push({m,x});
+}
+const ripples=[];
+function harvestEffect(x,z){
+  const group=new THREE.Group();group.position.set(x,.12,z);scene.add(group);
+  const material=new THREE.MeshBasicMaterial({color:0xffdf83,transparent:true,opacity:.9,side:THREE.DoubleSide,depthWrite:false});
+  const ring=new THREE.Mesh(new THREE.RingGeometry(.9,1,40),material);
+  ring.rotation.x=-Math.PI/2;group.add(ring);
+  ripples.push({group,material,start:performance.now()});
+}
+function chapterCard(n){
+  const card=el('chapterCard');
+  el('cardNumber').textContent='CHAPTER '+(n+1);
+  el('cardTitle').textContent=chapters[n].name;
+  el('cardSubtitle').textContent=chapters[n].subtitle.split(' · ').slice(1).join(' · ');
+  card.classList.remove('play');void card.offsetWidth;card.classList.add('play');
+  sound.event('chapter');
+}
 
 function character(hero){
   const root=new THREE.Group();scene.add(root);
@@ -462,21 +633,23 @@ function ui(){
 }
 function show(s){
   open=true;keys.clear();el('speaker').textContent=s.speaker;el('lineTitle').textContent=s.title;
-  el('line').textContent=s.text;el('dialog').hidden=false;el('next').focus();
+  el('line').textContent=s.text;el('dialog').hidden=false;el('next').focus();sound.event('dialog');
 }
 function interact(){
+  if(viewingFort)setFortView(false);
   if(open)return;
   const s=interactionTarget();
   if(!s)return;
   if(s.field){
     if(!fields.harvest(s.index))return;
     lastRegrowthSecond=-1;
+    harvestEffect(s.x,s.z);sound.event('harvest');
     if(!harvested.includes(s.index))harvested.push(s.index);
     if(phase==='finish')totalScore+=10;else pendingScore+=10;
     if(phase==='harvest'&&harvested.length===plots.length)phase='ready';
     ui();return;
   }
-  if(phase==='ready'){phase='battle';battleTime=0;ui();return}
+  if(phase==='ready'){phase='battle';battleTime=0;sound.event('battle');ui();return}
   if(phase==='talk'||phase==='finish'){dialogKind=phase;show(s)}
 }
 function next(){
@@ -487,7 +660,7 @@ function next(){
   else if(dialogKind==='finish'){
     if(chapter<2){
       chapter++;step=0;phase='talk';harvested=[];pendingScore=0;battleTime=0;resetFields();
-      player.set(0,0,23);buildFort(chapter);intro=0;heading=0;
+      player.set(0,0,23);buildFort(chapter);intro=0;heading=0;chapterCard(chapter);
     }else{
       finished=true;
       show({speaker:'Campaign complete',title:'The first three forts',text:'Your final Swarajya score is '+totalScore+' points. The harvests are gathered and all three chapter encounters are complete.'});
@@ -497,28 +670,37 @@ function next(){
   ui();
 }
 function restart(){
+  if(viewingFort)setFortView(false);
   chapter=0;step=0;open=false;finished=false;intro=0;heading=0;keys.clear();
   phase='talk';harvested=[];totalScore=0;pendingScore=0;battleTime=0;dialogKind='';resetFields();
   player.set(0,0,23);el('dialog').hidden=true;el('next').textContent='Continue →';
-  buildFort(0);ui();
+  buildFort(0);ui();chapterCard(0);
 }
 const keyMap={ArrowUp:'w',ArrowDown:'s',ArrowLeft:'a',ArrowRight:'d'};
 addEventListener('keydown',e=>{
   const k=keyMap[e.key]||e.key.toLowerCase();
   if(['w','a','s','d','e',' ','enter'].includes(k))e.preventDefault();
   if(open){if(!e.repeat&&['e',' ','enter'].includes(k))next();return}
-  if(['w','a','s','d'].includes(k)){keys.add(k);intro=8}
-  if(!e.repeat&&['e',' '].includes(k)){intro=8;interact()}
+  if(['w','a','s','d'].includes(k)){if(viewingFort)setFortView(false);keys.add(k);intro=8}
+  if(!e.repeat&&['e',' '].includes(k)){if(viewingFort)setFortView(false);intro=8;interact()}
 });
 addEventListener('keyup',e=>keys.delete(keyMap[e.key]||e.key.toLowerCase()));
 addEventListener('blur',()=>keys.clear());
 el('next').onclick=next;el('restart').onclick=restart;el('interact').onclick=interact;
 document.querySelectorAll('[data-key]').forEach(b=>{
-  b.addEventListener('pointerdown',e=>{e.preventDefault();b.setPointerCapture(e.pointerId);intro=8;keys.add(b.dataset.key)});
+  b.addEventListener('pointerdown',e=>{e.preventDefault();b.setPointerCapture(e.pointerId);if(viewingFort)setFortView(false);intro=8;keys.add(b.dataset.key)});
   for(const type of ['pointerup','pointercancel','lostpointercapture'])b.addEventListener(type,()=>keys.delete(b.dataset.key));
 });
 function blocked(x,z){
-  return walls.some(w=>x>w.x-.38&&x<w.x+w.w+.38&&z>w.z-.38&&z<w.z+w.d+.38);
+  return walls.some(w=>{
+    if(w.cx!==undefined)return Math.hypot(x-w.cx,z-w.cz)<w.r+.3;
+    if(w.ax!==undefined){
+      const dx=w.bx-w.ax,dz=w.bz-w.az;
+      const t=Math.max(0,Math.min(1,((x-w.ax)*dx+(z-w.az)*dz)/(dx*dx+dz*dz)));
+      return Math.hypot(x-w.ax-t*dx,z-w.az-t*dz)<w.r+.38;
+    }
+    return x>w.x-.38&&x<w.x+w.w+.38&&z>w.z-.38&&z<w.z+w.d+.38;
+  });
 }
 function resize(){
   renderer.setSize(innerWidth,innerHeight,false);
@@ -537,7 +719,7 @@ function animate(){
     if(progress===1){
       pendingScore+=100;
       totalScore+=pendingScore;pendingScore=0;
-      phase='finish';step=1;ui();
+      phase='finish';step=1;sound.event('complete');ui();
     }
   }
   animateUnits(battleTime,phase==='battle');
@@ -546,11 +728,20 @@ function animate(){
   cropGroups.forEach((g,i)=>{
     g.scale.y=fields.growth(i,now);
   });
+  for(let i=ripples.length-1;i>=0;i--){
+    const r=ripples[i],p=(performance.now()-r.start)/1100;
+    if(p>=1){
+      scene.remove(r.group);r.group.children[0].geometry.dispose();r.material.dispose();ripples.splice(i,1);
+    }else{
+      r.group.scale.set(1+p*4,1,1+p*4);r.material.opacity=(1-p)*.9;
+    }
+  }
   const sx=(keys.has('d')?1:0)-(keys.has('a')?1:0);
   const sy=(keys.has('s')?1:0)-(keys.has('w')?1:0);
   const norm=Math.hypot(sx,sy)||1;
   const dx=(sx*.8+sy*.6)/norm,dz=(-sx*.6+sy*.8)/norm;
   moving=!open&&(sx!==0||sy!==0);
+  sound.tick(moving,phase);
   if(moving){
     const x=THREE.MathUtils.clamp(player.x+dx*dt*6,-22,22);
     const z=THREE.MathUtils.clamp(player.z+dz*dt*6,-43,36);
@@ -582,6 +773,7 @@ function animate(){
     a.needsUpdate=true;
   }
   clouds.position.x=Math.sin(t*.035)*5;
+  for(const v of mist)v.m.position.x=v.x+Math.sin(t*.045+v.x)*3;
   motes.position.x=Math.sin(t*.4)*.8;motes.position.y=Math.sin(t*.7)*.15;
   for(const f of flyers){
     const a=t*1.2+f.phase;
@@ -591,13 +783,18 @@ function animate(){
     f.right.rotation.z=-Math.sin(t*18+f.phase)*.8;
   }
   sky.position.copy(camera.position);
-  const blend=THREE.MathUtils.smoothstep(intro,0,5);
+  const blend=reducedMotion?1:THREE.MathUtils.smoothstep(intro,0,5);
   desired.copy(player).add(offset);
-  const sweep=V(-18+intro*2,19+intro*.8,50-intro*2);
+  const sweep=V(28-intro*2,28+intro*.3,47-intro*.3);
   desired.lerp(sweep,1-blend);
-  camera.position.lerp(desired,1-Math.exp(-dt*3.4));
   camTarget.copy(player).add(look);
-  camTarget.lerp(V(0,1,-12),1-blend);
+  camTarget.lerp(V(0,1,-8),1-blend);
+  if(viewingFort){
+    const a=.52+(reducedMotion?0:Math.sin((performance.now()/1000-viewStart)*.09)*.34);
+    desired.set(Math.sin(a)*56,32,Math.cos(a)*56-24);
+    camTarget.set(0,1,-24);
+  }
+  camera.position.lerp(desired,1-Math.exp(-dt*3.4));
   camera.lookAt(camTarget);
   const target=interactionTarget();
   el('prompt').textContent=target&&target.field?'E · Harvest +10':'E · Interact';
@@ -605,6 +802,6 @@ function animate(){
   renderer.render(scene,camera);
   requestAnimationFrame(animate);
 }
-buildFort(0);ui();
-camera.position.set(-18,19,50);
+buildFort(0);ui();chapterCard(0);
+camera.position.set(28,28,47);
 requestAnimationFrame(animate);

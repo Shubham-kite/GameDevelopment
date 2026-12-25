@@ -5,3 +5,15 @@
 #encounter{right:18px;top:145px;width:240px}#encounter[hidden]{display:none}.morale{margin-top:7px;font-size:11px}.morale i{display:block;background:#463d31;height:7px;border-radius:5px;overflow:hidden;margin-top:3px}.morale b{display:block;height:100%;width:100%;background:#e7a34b}.morale #enemyBar{background:#b66e68}
 @media(max-width:650px){#scoreboard{left:8px;top:100px;min-width:100px}#encounter{right:8px;top:120px;width:42%}}
 #regrowth{margin-top:4px;color:#dfc8a3;font:11px/1.4 system-ui}
+#sound{pointer-events:auto;margin-top:7px;padding:5px 9px;font:600 11px system-ui;background:#51452e;color:#ffdc9b;border:1px solid #97744a}
+#sound[aria-pressed=true]{background:#e9aa57;color:#272016}
+#fortView{pointer-events:auto;margin:7px 0 0 5px;padding:5px 9px;font:600 11px system-ui;background:#51452e;color:#ffdc9b;border:1px solid #97744a}
+#fortView[aria-pressed=true]{background:#e9aa57;color:#272016}
+#scoreboard{top:174px}
+@media(max-width:650px){#scoreboard{top:130px}}
+#chapterCard{position:absolute;left:50%;top:38%;transform:translate(-50%,-50%);text-align:center;color:#fff1d4;text-shadow:0 2px 14px #302419,0 1px 4px #302419;pointer-events:none;opacity:0}
+#chapterCard h2{font-size:clamp(34px,6vw,78px);font-weight:400;letter-spacing:.045em}
+#chapterCard p{font:14px system-ui;letter-spacing:.12em}
+#chapterCard.play{animation:chapterReveal 3.6s ease both}
+@keyframes chapterReveal{0%{opacity:0;transform:translate(-50%,-40%)}20%,68%{opacity:1;transform:translate(-50%,-50%)}100%{opacity:0;transform:translate(-50%,-57%)}}
+@media(prefers-reduced-motion:reduce){#chapterCard.play{animation-duration:1s}}
