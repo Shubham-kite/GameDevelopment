@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import {createFieldTimers} from './fields.mjs';
 import {Soundscape} from './audio.mjs';
 import {drawAreaMap} from './map.mjs';
+import {chooseCamera,clipCamera} from './camera.mjs';
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
 
 const canvas = document.getElementById('world');
@@ -158,7 +159,10 @@ const courtyard=mesh(landscape,new THREE.ShapeGeometry(courtShape),0x9b8b63,0,.0
 courtyard.rotation.x=-Math.PI/2;courtyard.castShadow=false;
 
 let fort=new THREE.Group();scene.add(fort);
-let flags=[], walls=[];
+let flags=[], walls=[], cameraSolids=[];
+function cameraBox(x,z,hx,hz,bottom,top,ux=1,uz=0){
+  cameraSolids.push({x,z,hx,hz,bottom,top,ux,uz});
+}
 const stoneColors=[0x77796b,0x858473,0x92907c,0x6e7265,0x9a9682];
 // Subtle, original basalt grain, generated locally for the masonry.
 const stoneCanvas=document.createElement('canvas');
@@ -175,6 +179,7 @@ for(const c of [...stoneColors,0x555b50,0x858572]){
   const m=mat(c);m.map=stoneTexture;m.needsUpdate=true;
 }
 function wall(x,z,w,d,h){
+  cameraBox(x,z,w/2,d/2,0,h+.8);
   walls.push({x:x-w/2,z:z-d/2,w,d});
   block(fort,x,0,z,w,h,d,0x555b50);
   // Staggered masonry on the two exposed faces.
@@ -195,6 +200,7 @@ function wall(x,z,w,d,h){
 }
 function rampart(ax,az,bx,bz,h=3.6){
   const dx=bx-ax,dz=bz-az,L=Math.hypot(dx,dz),angle=-Math.atan2(dz,dx);
+  cameraBox((ax+bx)/2,(az+bz)/2,L/2+.15,1,0,h+.9,dx/L,dz/L);
   walls.push({ax,az,bx,bz,r:1.0});
   function stoneAt(t,y,w,hh,d,c){
     const m=block(fort,ax+dx*t,y,az+dz*t,w,hh,d,c);m.rotation.y=angle;
@@ -214,6 +220,7 @@ function rampart(ax,az,bx,bz,h=3.6){
   for(let i=0;i<n;i++)stoneAt((i+.5)/n,h,.85,.65+rand()*.15,1.25,0x858572);
 }
 function tower(x,z){
+  cameraBox(x,z,2.35,2.35,0,6.5);
   walls.push({cx:x,cz:z,r:2.1});
   cone(fort,x,0,z,1.9,2.6,1.1,0x77796b,16);
   cone(fort,x,1.1,z,1.85,1.95,4.2,0x555b50,16);
@@ -234,6 +241,7 @@ function tower(x,z){
   }
 }
 function gate(ch){
+  cameraBox(0,-9.5,4.8,1.7,4.3,7.7);
   wall(-4.2,-9.5,1.5,3.2,4.8);wall(4.2,-9.5,1.5,3.2,4.8);
   // Individual basalt voussoirs give the doorway a rounded arch.
   for(let i=0;i<13;i++){
@@ -353,6 +361,7 @@ function configureWorld(ch){
   for(const field of w.fields)path([w.camp,[(w.camp[0]+field[0])/2,(w.camp[1]+field[1])/2],field],.65,0xa79367,travelRoad);
 }
 function shrine(x,z,y=0){
+  cameraBox(x,z,2.2,2.2,y,y+5);
   block(fort,x,y,z,4.2,.32,4.2,0x858572);
   block(fort,x,y+.32,z,3.4,1.8,3.4,0x92907c);
   block(fort,x,y+.35,z+1.72,1.1,1.45,.12,0x4c4d42);
@@ -371,6 +380,7 @@ function banner(x,z,y,color=0xf09a32){
   flags.push({mesh:m,base:g.attributes.position.array.slice()});
 }
 function house(x,z){
+  cameraBox(x,z,2.35,1.9,0,3.2);
   block(fort,x,0,z,4,1.7,3,0xc1a27a);
   const roof=cone(fort,x,1.7,z,0,3.3,1.35,0x994d32,4);
   roof.rotation.y=Math.PI/4;roof.scale.z=.82;
@@ -382,6 +392,7 @@ function house(x,z){
   }
 }
 function trainingHouse(x,z){
+  cameraBox(x,z,3.5,2.8,2.8,4.5);
   // Open timber pavilion and an adjoining practice courtyard.
   block(fort,x,0,z,6.5,.24,5.2,0x77796b);
   block(fort,x,.24,z,6.1,.12,4.8,0x9a8764);
@@ -396,6 +407,7 @@ function trainingHouse(x,z){
   for(let i=0;i<3;i++)block(fort,x,.08+i*.08,z+3.0-i*.28,2.3,.08,.65,0x858473);
 }
 function campTent(x,z){
+  cameraBox(x,z,1.8,1.8,0,2.1);
   block(fort,x,0,z,3.2,.16,3.1,0x806b48);
   const roof=cone(fort,x,.16,z,0,2.5,1.85,0xc7aa76,4);
   roof.rotation.y=Math.PI/4;
@@ -413,7 +425,7 @@ function planningCamp(ch){
 function buildFort(ch){
   scene.remove(fort);
   fort.traverse(o=>{if(o.geometry&&o.geometry!==cube)o.geometry.dispose()});
-  fort=new THREE.Group();scene.add(fort);walls=[];flags=[];
+  fort=new THREE.Group();scene.add(fort);walls=[];flags=[];cameraSolids=[];
   configureWorld(ch);planningCamp(ch);
   const outlines=[
     [[-4,-9.5],[-16,-12],[-21,-19],[-19,-31],[-12,-39],[0,-42],[15,-37],[21,-29],[16,-16],[4,-9.5]],
@@ -1274,7 +1286,30 @@ function animate(){
     desired.set(Math.sin(a)*56,32,Math.cos(a)*56-24);
     camTarget.set(0,1,-24);
   }
+  const nearby=interactionTarget();
+  const playerCamera=!viewingFort&&!['march','battle','trainingActive','restActive'].includes(phase)&&
+    !(phase==='finish'&&performance.now()<victoryUntil&&!reducedMotion&&!open);
+  document.body.classList.toggle('interacting',open);
+  let cameraAnchor=null;
+  if(playerCamera){
+    cameraAnchor=player.clone().add(V(0,1.4,0));
+    if(nearby&&!nearby.field){
+      const focus=V(nearby.x,1.4,nearby.z);
+      cameraAnchor.lerp(focus,.45);
+      camTarget.copy(cameraAnchor);
+      desired.copy(cameraAnchor).add(open?V(4,3,6):V(8,7,11));
+    }else if(open){
+      camTarget.copy(cameraAnchor);
+      desired.copy(cameraAnchor).add(V(4,3,6));
+    }
+    const safe=chooseCamera(cameraAnchor,desired,cameraSolids);
+    desired.set(safe.x,safe.y,safe.z);
+  }
   camera.position.lerp(desired,1-Math.exp(-Math.min(elapsed,1)*3.4));
+  if(cameraAnchor){
+    const safe=clipCamera(cameraAnchor,camera.position,cameraSolids);
+    camera.position.set(safe.x,safe.y,safe.z);
+  }
   camera.lookAt(camTarget);
   camera.updateMatrixWorld();
   const label=labelPosition.clone().project(camera),labelEl=el('trainingLabel');
@@ -1287,7 +1322,7 @@ function animate(){
     drawAreaMap(el('mapCanvas'),MAP,worlds[chapter],mapOutline,player,current());
     lastMapUpdate=t;
   }
-  el('prompt').textContent=target&&target.field?'E · Harvest +10':'E · Interact';
+  el('prompt').textContent=target&&target.field?'E · Harvest +10':target?'E · '+(target.label||target.title||'Interact'):'E · Interact';
   el('prompt').hidden=!(target&&!open);
   renderer.render(scene,camera);
   requestAnimationFrame(animate);

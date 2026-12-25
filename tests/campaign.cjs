@@ -56,6 +56,10 @@ const assert=require('node:assert/strict');
       await visit();await shorten('trainingActive');
       assert.equal((await state()).phase,'shop');
       await visit();assert.equal((await state()).shopOpen,true);
+      if(chapter===0&&process.env.INTERIOR_SCREENSHOT){
+        await page.waitForTimeout(2000);
+        await page.screenshot({path:process.env.INTERIOR_SCREENSHOT});
+      }
       await page.locator('#items button').first().click();
       await page.locator('#shopDone').click();
       await visit();await shorten('restActive');
