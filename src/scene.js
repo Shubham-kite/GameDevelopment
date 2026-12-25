@@ -20,19 +20,32 @@ const clock = new THREE.Clock();
 const el = id => document.getElementById(id);
 const compactUI=matchMedia('(max-width: 650px), (pointer: coarse)');
 function arrangeControls(){
-  const restart=el('restart'),footer=document.querySelector('footer');
   if(compactUI.matches){
-    document.querySelector('header').append(restart);
     el('mapPanel').open=false;
     el('mapPanel').classList.remove('expanded');
     el('mapExpand').textContent='Expand map';el('mapExpand').setAttribute('aria-expanded','false');
   }else{
-    footer.append(restart);
     el('mapPanel').open=true;
   }
 }
 arrangeControls();
 compactUI.addEventListener('change',arrangeControls);
+let settingsOpen=false;
+function setSettings(value){
+  settingsOpen=value;
+  el('settings').hidden=!value;
+  el('settingsGear').setAttribute('aria-expanded',String(value));
+  el('restartConfirm').hidden=true;
+  if(value){
+    keys.clear();
+    el('sound').focus();
+  }else el('settingsGear').focus();
+}
+el('settingsGear').onclick=()=>setSettings(true);
+el('closeSettings').onclick=()=>setSettings(false);
+el('cancelRestart').onclick=()=>{el('restartConfirm').hidden=true;el('restart').focus()};
+el('restart').onclick=()=>{el('restartConfirm').hidden=false;el('confirmRestart').focus()};
+el('confirmRestart').onclick=()=>{setSettings(false);restart()};
 const sound=new Soundscape();
 el('sound').onclick=async()=>{
   try{
@@ -53,7 +66,7 @@ function setFortView(value){
   el('fortView').setAttribute('aria-pressed',String(value));
   if(value)sound.event('chapter');
 }
-el('fortView').onclick=()=>setFortView(!viewingFort);
+el('fortView').onclick=()=>{setFortView(!viewingFort);setSettings(false)};
 el('mapExpand').onclick=()=>{
   const expanded=el('mapPanel').classList.toggle('expanded');
   keys.clear();
@@ -1367,6 +1380,18 @@ function restart(){
 const keyMap={ArrowUp:'w',ArrowDown:'s',ArrowLeft:'a',ArrowRight:'d'};
 addEventListener('keydown',e=>{
   const k=keyMap[e.key]||e.key.toLowerCase();
+  if(settingsOpen){
+    if(k==='escape'){e.preventDefault();setSettings(false);return}
+    if(k==='tab'){
+      const buttons=[...el('settings').querySelectorAll('button:not(:disabled)')].filter(b=>b.getClientRects().length);
+      const i=buttons.indexOf(document.activeElement);
+      if(e.shiftKey&&i<=0){e.preventDefault();buttons.at(-1).focus()}
+      else if(!e.shiftKey&&i===buttons.length-1){e.preventDefault();buttons[0].focus()}
+      return;
+    }
+    if(![' ','enter'].includes(k))e.preventDefault();
+    return;
+  }
   if(e.target instanceof HTMLButtonElement&&[' ','enter'].includes(k))return;
   if(el('mapPanel').classList.contains('expanded')){
     if(k==='escape'){el('mapExpand').click();return}
@@ -1382,7 +1407,7 @@ addEventListener('keydown',e=>{
 });
 addEventListener('keyup',e=>keys.delete(keyMap[e.key]||e.key.toLowerCase()));
 addEventListener('blur',()=>keys.clear());
-el('next').onclick=next;el('restart').onclick=restart;el('interact').onclick=interact;
+el('next').onclick=next;el('interact').onclick=interact;
 el('rally').onclick=rally;
 el('shopDone').onclick=closeShop;
 document.querySelectorAll('[data-key]').forEach(b=>{
@@ -1411,6 +1436,9 @@ let lastHoof=0;
 let lastMapUpdate=0;
 function animate(){
   const elapsed=clock.getDelta(),dt=Math.min(elapsed,.05),t=clock.elapsedTime;
+  if(settingsOpen){
+    renderer.render(scene,camera);requestAnimationFrame(animate);return;
+  }
   wind.value=t;intro+=elapsed;
   if(['march','travel','trainingActive','restActive'].includes(phase)){
     activityTime+=Math.min(elapsed,.25);

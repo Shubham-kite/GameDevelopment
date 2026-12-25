@@ -10,9 +10,9 @@ The Three.js scene includes a cinematic opening camera, animated grass and banne
 
 Each fort has a different ridge outline and stone landmarks. Torna features extended machis, Rajgad includes a raised citadel and lake, and Sinhagad features steep shoulders and reservoirs. These are stylized interpretations of the sites, not surveyed reconstructions. Architectural references include Maharashtra Tourism's pages for [Torna](https://maharashtratourism.gov.in/fort/torna/), [Rajgad](https://maharashtratourism.gov.in/fort/rajgad/) and [Sinhagad](https://maharashtratourism.gov.in/fort/sinhagad/).
 
-Select **Sound off** in the game to enable the original synthesized soundscape. Wind, birds, footsteps, harvest cues and encounter rhythms respond to gameplay. Audio starts only after you enable it.
+Open the gear menu to turn sound on or off, view the fort, or restart the campaign. Wind, birds, footsteps, harvest cues and encounter rhythms respond to gameplay. Audio starts only after you enable it.
 
-Select **View fort** for a slow aerial view. Move or select **Return to player** to resume exploration. Expand the **Campaign map** to see all three forts and their ownership markers.
+Select **View fort** in Settings for a slow aerial view. Move or select **Return to player** in Settings to resume exploration. Expand the **Campaign map** to see all three forts and their ownership markers.
 
 Mounted Mavalas and foot patrols circulate in the courtyard. The timber training pavilion hosts animated warmups. Encounters take place outside the gates with a cinematic camera and drifting dust. After an encounter, the opposing banner lowers and the saffron banner rises. All three forts remain on the shared map throughout the campaign.
 

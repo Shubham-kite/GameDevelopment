@@ -88,9 +88,11 @@ const assert=require('node:assert/strict');
       await page.waitForFunction(()=>campaignTest.state().activeFlag);
       if(process.env.FORT_SCREENSHOTS){
         await page.evaluate(()=>setTimeout(()=>{},0));
+        await page.locator('#settingsGear').click();
         await page.locator('#fortView').click();
         await page.waitForTimeout(2500);
         await page.screenshot({path:process.env.FORT_SCREENSHOTS+'-'+chapter+'.png'});
+        await page.locator('#settingsGear').click();
         await page.locator('#fortView').click();
       }
       await visit();await next();assert.equal((await state()).phase,'training');
@@ -132,11 +134,24 @@ const assert=require('node:assert/strict');
       await mobile.screenshot({path:process.env.MOBILE_SCREENSHOT});
     }
     assert.equal(await mobile.locator('#mapPanel').evaluate(e=>e.open),false);
-    for(const selector of ['#sound','#fortView','#restart','#interact','[data-key="w"]','[data-key="a"]','[data-key="s"]','[data-key="d"]']){
+    for(const selector of ['#settingsGear','#interact','[data-key="w"]','[data-key="a"]','[data-key="s"]','[data-key="d"]']){
       const box=await mobile.locator(selector).boundingBox();
       assert.ok(box&&box.width>=44&&box.height>=44,'Small or missing touch target: '+selector);
       assert.ok(box.x>=0&&box.y>=0&&box.x+box.width<=390&&box.y+box.height<=844);
     }
+    await mobile.locator('#settingsGear').tap();
+    assert.equal(await mobile.locator('#settings').evaluate(e=>e.hidden),false);
+    for(const selector of ['#sound','#fortView','#restart','#closeSettings']){
+      const box=await mobile.locator(selector).boundingBox();
+      assert.ok(box&&box.height>=44,'Small settings target: '+selector);
+    }
+    await mobile.locator('#sound').tap();
+    assert.equal(await mobile.locator('#sound').getAttribute('aria-pressed'),'true');
+    await mobile.locator('#sound').tap();
+    await mobile.locator('#restart').tap();
+    await mobile.locator('#cancelRestart').tap();
+    await mobile.locator('#closeSettings').tap();
+    assert.equal(await mobile.locator('#settings').evaluate(e=>e.hidden),true);
     const session=await mobile.context().newCDPSession(mobile);
     const up=await mobile.locator('[data-key="w"]').boundingBox();
     const before=await mobile.evaluate(()=>campaignTest.position());
