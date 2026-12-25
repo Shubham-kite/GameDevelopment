@@ -1,8 +1,12 @@
+import {StoryMusic} from './music.mjs';
 // Original, locally synthesized ambience and interaction sounds.
 export class Soundscape {
-  constructor(){this.ctx=null;this.enabled=false;this.lastStep=0;this.nextBird=0;this.nextNote=0;this.nextDrum=0}
+  constructor(){this.ctx=null;this.enabled=false;this.lastStep=0;this.nextBird=0}
   async toggle(){
-    if(this.enabled){this.enabled=false;this.master.gain.setTargetAtTime(0,this.ctx.currentTime,.15);return false}
+    if(this.enabled){
+      this.enabled=false;this.music?.stop();
+      this.master.gain.setTargetAtTime(0,this.ctx.currentTime,.15);return false
+    }
     const AudioContext=window.AudioContext||window.webkitAudioContext;
     if(!AudioContext)throw new Error('Web Audio is unavailable');
     if(!this.ctx){
@@ -27,6 +31,7 @@ export class Soundscape {
       wind.connect(filter);filter.connect(this.windGain);this.windGain.connect(this.bus);wind.start();
       const lfo=c.createOscillator(),depth=c.createGain();
       lfo.frequency.value=.17;depth.gain.value=.1;lfo.connect(depth);depth.connect(this.windGain.gain);lfo.start();
+      this.music=new StoryMusic(c,this.master,this.reverb,this.noise);
     }
     await this.ctx.resume();this.enabled=true;
     this.master.gain.setTargetAtTime(.8,this.ctx.currentTime,.2);
@@ -51,16 +56,17 @@ export class Soundscape {
     s.onended=()=>{s.disconnect();f.disconnect();g.disconnect()};
   }
   event(name){
-    if(name==='harvest'){this.rustle(.16);[392,523.25,659.25].forEach((n,i)=>this.tone(n,n,.65,.085,'sine',0,i*.09))}
-    if(name==='dialog')this.tone(293.66,293.66,.35,.055,'sine');
-    if(name==='chapter'){[261.63,392,523.25].forEach((n,i)=>this.tone(n,n,1.5,.08,'sine',0,i*.18))}
+    if(name==='harvest'){this.rustle(.16);[440,587.33,739.99].forEach((n,i)=>this.tone(n,n,.65,.065,'sine',0,i*.09))}
+    if(name==='dialog')this.tone(329.63,329.63,.35,.045,'sine');
+    if(name==='chapter'){[293.66,440,587.33].forEach((n,i)=>this.tone(n,n,1.5,.065,'sine',0,i*.18))}
     if(name==='battle')this.tone(95,48,.5,.16,'sine');
-    if(name==='complete'){this.tone(392,392,1.3,.09);this.tone(523.25,523.25,1.4,.08,'sine',.2,.2)}
+    if(name==='complete'){this.tone(440,440,1.3,.07);this.tone(587.33,587.33,1.4,.06,'sine',.2,.2)}
     if(name==='hoof'){this.tone(125,65,.12,.045);this.tone(105,55,.13,.035,'sine',0,.15)}
   }
-  tick(moving,phase){
+  tick(moving,phase,chapter=0){
     if(!this.enabled)return;
     const t=this.ctx.currentTime;
+    this.music.tick(phase,chapter);
     this.windGain.gain.setTargetAtTime(phase==='battle'?.24:.36,t,1);
     const stepInterval=(phase==='march'||phase==='travel') ? .54 : .43;
     if(moving&&t-this.lastStep>stepInterval){this.rustle(.065);this.lastStep=t}
@@ -69,15 +75,6 @@ export class Soundscape {
       this.tone(1500,2200,.13,.045,'sine',p);
       this.tone(2050,1650,.16,.035,'sine',p,.17);
       this.nextBird=t+3+Math.random()*6;
-    }
-    if(phase!=='battle'&&t>this.nextNote){
-      const notes=[196,220,261.63,293.66,329.63,392];
-      const n=notes[Math.floor(Math.random()*notes.length)];
-      this.tone(n,n,2.8,.032,'sine',Math.random()*.8-.4);
-      this.nextNote=t+2.5+Math.random()*3;
-    }
-    if(phase==='battle'&&t>this.nextDrum){
-      this.tone(88,42,.32,.12,'sine',-.2);this.nextDrum=t+.55;
     }
   }
 }

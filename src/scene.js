@@ -1437,6 +1437,7 @@ let lastMapUpdate=0;
 function animate(){
   const elapsed=clock.getDelta(),dt=Math.min(elapsed,.05),t=clock.elapsedTime;
   if(settingsOpen){
+    sound.tick(false,phase,chapter);
     renderer.render(scene,camera);requestAnimationFrame(animate);return;
   }
   wind.value=t;intro+=elapsed;
@@ -1508,7 +1509,7 @@ function animate(){
   const norm=Math.hypot(sx,sy)||1;
   const dx=(sx*.8+sy*.6)/norm,dz=(-sx*.6+sy*.8)/norm;
   moving=!open&&!['march','travel','trainingActive','restActive'].includes(phase)&&(sx!==0||sy!==0);
-  sound.tick(moving||phase==='march'||phase==='travel',phase);
+  sound.tick(moving||phase==='march'||phase==='travel',phase,chapter);
   if(moving){
     const x=THREE.MathUtils.clamp(player.x+dx*dt*6,MAP.minX,MAP.maxX);
     const z=THREE.MathUtils.clamp(player.z+dz*dt*6,MAP.minZ,MAP.maxZ);
