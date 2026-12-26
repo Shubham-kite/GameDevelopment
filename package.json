@@ -3,7 +3,8 @@
   "version": "1.0.0",
   "private": true,
   "scripts": {
-    "build": "esbuild src/scene.js --bundle --format=iife --minify --outfile=dist/game.js",
+    "embed-model": "node scripts/embed-model.cjs",
+    "build": "node scripts/embed-model.cjs && esbuild src/scene.js --bundle --format=iife --minify --outfile=dist/game.js",
     "dev": "esbuild src/scene.js --bundle --format=iife --outfile=dist/game.js --watch"
   },
   "dependencies": {

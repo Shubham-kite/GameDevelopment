@@ -4,17 +4,19 @@ import {Soundscape} from './audio.mjs';
 import {drawAreaMap} from './map.mjs';
 import {chooseCamera,clipCamera} from './camera.mjs';
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
+import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
+import {clone as cloneSkinned} from 'three/addons/utils/SkeletonUtils.js';
 
 const canvas = document.getElementById('world');
 const renderer = new THREE.WebGLRenderer({canvas, antialias:true, powerPreference:'high-performance'});
-renderer.setPixelRatio(Math.min(devicePixelRatio, 1.75));
+renderer.setPixelRatio(Math.min(devicePixelRatio, 1.25));
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.02;
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0xe3b58d);
-scene.fog = new THREE.FogExp2(0xd3b79a, .0065);
+scene.fog = new THREE.FogExp2(0xd7d4be, .0044);
 const camera = new THREE.PerspectiveCamera(48, 1, .1, 450);
 const clock = new THREE.Clock();
 const el = id => document.getElementById(id);
@@ -92,7 +94,7 @@ const sites=[
 ];
 // Shared geographic coordinates. Scene coordinates are rebased at each camp.
 const origins=[[-65,20],[0,0],[65,-25]];
-const geographicBounds={minX:-115,maxX:115,minZ:-95,maxZ:80};
+const geographicBounds={minX:-145,maxX:145,minZ:-120,maxZ:95};
 const battleSites=sites.map(s=>[s.gate[0],s.gate[1]+8]);
 sites.forEach((s,i)=>s.arrival=battleSites[i].slice());
 worlds[1].route=[[19,11],[14,1],[8,-5]];
@@ -128,14 +130,19 @@ function block(p,x,y,z,w,h,d,c){
 function cone(p,x,y,z,r1,r2,h,c,n=7){
   return mesh(p,new THREE.CylinderGeometry(r1,r2,h,n),c,x,y+h/2,z);
 }
+const sunDir=new THREE.Vector3(-.48,.62,.62).normalize();
 const sky = new THREE.Mesh(new THREE.SphereGeometry(300,32,18),new THREE.ShaderMaterial({
-  side:THREE.BackSide,depthWrite:false,
-  uniforms:{top:{value:new THREE.Color(0x769aa8)},horizon:{value:new THREE.Color(0xf1c294)},low:{value:new THREE.Color(0xbda688)}},
+  side:THREE.BackSide,depthWrite:false,fog:false,
+  uniforms:{top:{value:new THREE.Color(0x5e90b0)},horizon:{value:new THREE.Color(0xf3d2a4)},
+    low:{value:new THREE.Color(0xb7b8a6)},sunDir:{value:sunDir}},
   vertexShader:`varying vec3 dir;
     void main(){dir=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}`,
-  fragmentShader:`uniform vec3 top;uniform vec3 horizon;uniform vec3 low;varying vec3 dir;
-    void main(){float h=normalize(dir).y;vec3 c=mix(horizon,top,smoothstep(0.0,0.75,h));
-    c=mix(c,low,1.0-smoothstep(-0.45,0.0,h));gl_FragColor=vec4(c,1.0);
+  fragmentShader:`uniform vec3 top;uniform vec3 horizon;uniform vec3 low;uniform vec3 sunDir;varying vec3 dir;
+    void main(){vec3 d=normalize(dir);float h=d.y;vec3 c=mix(horizon,top,smoothstep(0.0,0.72,h));
+    c=mix(c,low,1.0-smoothstep(-0.35,0.0,h));
+    float glow=pow(max(dot(d,sunDir),0.0),10.0)*.42+pow(max(dot(d,sunDir),0.0),160.0)*.9;
+    c+=vec3(1.0,.82,.55)*glow;
+    gl_FragColor=vec4(c,1.0);
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
     }`
@@ -144,39 +151,67 @@ scene.add(sky);
 scene.add(new THREE.HemisphereLight(0xffe4c2,0x8196a4,1.35));
 const sun=new THREE.DirectionalLight(0xffe0ad,2.6);
 sun.position.set(-35,60,24);sun.castShadow=true;
-sun.shadow.mapSize.set(2048,2048);
+sun.shadow.mapSize.set(1024,1024);
 Object.assign(sun.shadow.camera,{left:-55,right:55,top:55,bottom:-55,near:1,far:180});
 sun.shadow.bias=-.0004;sun.shadow.normalBias=.05;scene.add(sun);
 scene.add(sun.target);
 const fill=new THREE.DirectionalLight(0xa6d6ff,.7);fill.position.set(30,20,-40);scene.add(fill);
 
-// Layered basalt ridges surround the playable plateau.
+// Smooth rolling Sahyadri hills framing a flat playable plateau (Slow Roads feel).
 const landscape=new THREE.Group();scene.add(landscape);
-const groundGeo=new THREE.PlaneGeometry(560,560,220,220);
+const smoothstep=(a,b,x)=>{const t=Math.max(0,Math.min(1,(x-a)/(b-a)));return t*t*(3-2*t)};
+const fortPlateaus=[[0,0],[65,-20],[130,-45],[-65,20],[-130,45],[-65,-25],[65,-25]];
+function terrainY(x,z){
+  const dist=Math.max(Math.abs(x)-52,z-44,-68-z,0);
+  let flat=1;
+  for(const [fx,fz] of fortPlateaus)
+    flat=Math.min(flat,smoothstep(22,40,Math.hypot(x-fx,z-fz)));
+  const blend=smoothstep(0,34,dist)*flat;
+  const hills=Math.sin(x*.032+z*.021)*Math.cos(z*.037-x*.014)*11
+    +Math.sin(x*.075-z*.055)*3.8+Math.cos(x*.017+z*.029)*7;
+  const r=Math.hypot(x,z),a=Math.atan2(z,x);
+  const far=smoothstep(175,310,r)*(18+12*Math.sin(a*6+.7)+8*Math.cos(a*11-1.2));
+  return blend*(hills-2.5)+far;
+}
+const groundGeo=new THREE.PlaneGeometry(640,640,200,200);
 groundGeo.rotateX(-Math.PI/2);
-const pos=groundGeo.attributes.position, colors=[];
-const grassA=new THREE.Color(0x688943),grassB=new THREE.Color(0x9aa555),rock=new THREE.Color(0x77725d);
+const pos=groundGeo.attributes.position;
 for(let i=0;i<pos.count;i++){
   const x=pos.getX(i),z=pos.getZ(i);
-  const edge=Math.max(Math.abs(x)-195,Math.abs(z+5)-155,0);
-  const wave=Math.sin(x*.13+z*.08)*Math.cos(z*.15-x*.04);
-  const y=edge===0?0:Math.min(edge*.35,9)*(wave*.65-.42)-Math.min(edge*.4,10);
-  pos.setY(i,y);
-  const c=grassA.clone().lerp(grassB,Math.max(0,Math.min(1,.45+wave*.3+rand()*.22)));
-  if(y<-8)c.lerp(rock,.55);
-  colors.push(c.r,c.g,c.b);
+  pos.setY(i,terrainY(x,z));
 }
-groundGeo.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));
+groundGeo.setAttribute('color',new THREE.Float32BufferAttribute(new Float32Array(pos.count*3),3));
 groundGeo.computeVertexNormals();
-const ground=new THREE.Mesh(groundGeo,new THREE.MeshStandardMaterial({vertexColors:true,flatShading:true,roughness:1}));
+const ground=new THREE.Mesh(groundGeo,new THREE.MeshStandardMaterial({vertexColors:true,roughness:1}));
 ground.receiveShadow=true;landscape.add(ground);
+const groundPalettes=[
+  {low:0x5f8040,high:0x93a855,rock:0x7a7865,haze:0xc5c9b4},
+  {low:0x678042,high:0xb0a764,rock:0x867d66,haze:0xd6cdb4},
+  {low:0x557954,high:0x8fa26a,rock:0x707b73,haze:0xc3cec8}
+];
+function colorGround(ch){
+  const pal=groundPalettes[ch],low=new THREE.Color(pal.low),high=new THREE.Color(pal.high);
+  const rock=new THREE.Color(pal.rock),haze=new THREE.Color(pal.haze),attr=groundGeo.attributes.color,c=new THREE.Color();
+  for(let i=0;i<pos.count;i++){
+    const x=pos.getX(i),z=pos.getZ(i),y=pos.getY(i);
+    const wave=Math.sin(x*.06+z*.045)*.5+Math.cos(z*.09-x*.032)*.3+.2;
+    c.copy(low).lerp(high,Math.max(0,Math.min(1,.42+wave*.3+y*.012)));
+    if(y<-6)c.lerp(rock,.35);
+    const slope=Math.abs(y-terrainY(x+2,z))+Math.abs(y-terrainY(x,z+2));
+    if(slope>1.4)c.lerp(rock,Math.min(.65,(slope-1.4)*.16));
+    c.lerp(haze,smoothstep(175,310,Math.hypot(x,z))*.62);
+    attr.setXYZ(i,c.r,c.g,c.b);
+  }
+  attr.needsUpdate=true;
+}
+colorGround(0);
 function ridge(x,z,r,h,col){
-  const verts=[],indices=[],n=11;
+  const verts=[],indices=[],n=13;
   for(let j=0;j<4;j++){
     const t=j/3;
     for(let k=0;k<n;k++){
-      const a=k/n*Math.PI*2,rr=r*(1-t*.52)*(.78+rand()*.35);
-      verts.push(x+Math.cos(a)*rr+t*r*.13,-22+t*h+(j===0?0:rand()*h*.12),z+Math.sin(a)*rr*.78);
+      const a=k/n*Math.PI*2,rr=r*(1-t*.48)*(.78+rand()*.35);
+      verts.push(x+Math.cos(a)*rr+t*r*.11,-22+t*h+(j===0?0:rand()*h*.12),z+Math.sin(a)*rr*.78);
     }
   }
   for(let j=0;j<3;j++)for(let k=0;k<n;k++){
@@ -186,9 +221,9 @@ function ridge(x,z,r,h,col){
   const g=new THREE.BufferGeometry();g.setIndex(indices);g.setAttribute('position',new THREE.Float32BufferAttribute(verts,3));g.computeVertexNormals();
   const m=mesh(landscape,g,col,0,0,0,{side:THREE.DoubleSide});m.castShadow=false;
 }
-for(let i=0;i<44;i++){
-  const a=i/44*Math.PI*2,r=220+rand()*30;
-  ridge(Math.cos(a)*r,Math.sin(a)*r,15+rand()*26,19+rand()*23,[0x657653,0x727e59,0x817e65][i%3]);
+for(let i=0;i<38;i++){
+  const a=i/38*Math.PI*2,r=290+rand()*35;
+  ridge(Math.cos(a)*r,Math.sin(a)*r,18+rand()*26,26+rand()*28,[0x7c9081,0x8a9c88,0x94a498][i%3]);
 }
 
 // Soft winding paths are thin ribbons laid across the plateau.
@@ -392,25 +427,15 @@ function configureWorld(ch){
   scene.fog.color.setHex(w.fog);
   scene.background.setHex(w.fog);
   sky.material.uniforms.top.value.setHex(w.sky);
-  sky.material.uniforms.horizon.value.setHex([0xf1c294,0xe5c79c,0xd1c4ac][ch]);
+  sky.material.uniforms.horizon.value.setHex([0xf3d2a4,0xe9d1a8,0xd6d5c5][ch]);
   const stonePalettes=[
     stoneColors,
     [0x70786b,0x808772,0x90937d,0x687264,0x9a9b82],
     [0x646962,0x747971,0x84877b,0x5d645e,0x929487]
   ];
   stoneColors.forEach((c,i)=>mat(c).color.setHex(stonePalettes[ch][i]));
-  const palette=[
-    [0x688943,0x9aa555],[0x597d49,0x85994f],[0x657f52,0x899855]
-  ][ch].map(c=>new THREE.Color(c));
-  const attr=groundGeo.attributes.color,c=new THREE.Color();
-  for(let i=0;i<pos.count;i++){
-    const x=pos.getX(i),z=pos.getZ(i);
-    const v=Math.max(0,Math.min(1,.46+Math.sin(x*.12+z*.08)*.23+Math.cos(z*.18-x*.04)*.18));
-    c.copy(palette[0]).lerp(palette[1],v);
-    if(pos.getY(i)<-8)c.lerp(rock,.55);
-    attr.setXYZ(i,c.r,c.g,c.b);
-  }
-  attr.needsUpdate=true;
+  colorGround(ch);
+  scene.fog.color.setHex([0xd7d4be,0xd9cfb6,0xcbd4cd][ch]);
   w.fields.forEach(([x,z],i)=>{
     plots[i].x=x;plots[i].z=z;cropGroups[i].position.set(x,0,z);
   });
@@ -588,6 +613,7 @@ function buildFort(ch){
     const m=new THREE.Mesh(merged,material);m.castShadow=true;m.receiveShadow=true;fort.add(m);
     parts.forEach(g=>g.dispose());
   }
+  addVillageHuts(ch);
   if(fortCache.length===3)showOtherForts(ch);
 }
 
@@ -616,6 +642,126 @@ function peripheralTrees(){
   }
   return group;
 }
+// Village huts placed outside forts and in jungle clearings (simple wada-style).
+function addVillageHuts(ch){
+  const [ox,oz]=origins[ch];
+  const clusters=[
+    {cx:-32,cz:30,count:6,spread:5.8,rot:0.2},
+    {cx:40,cz:24,count:5,spread:5.2,rot:-0.4},
+    {cx:-60,cz:-10,count:5,spread:6.4,rot:0.8},
+    {cx:76,cz:-58,count:5,spread:6.2,rot:-0.2},
+    {cx:-14,cz:-64,count:4,spread:5.0,rot:1.1},
+    {cx:-88,cz:36,count:4,spread:5.6,rot:0.5},
+    {cx:100,cz:18,count:4,spread:5.4,rot:-0.9},
+    {cx:22,cz:60,count:4,spread:5.0,rot:0.3},
+    {cx:-105,cz:-35,count:3,spread:5.0,rot:-0.6},
+    {cx:120,cz:-10,count:3,spread:5.0,rot:0.7},
+  ];
+  const wood=0x6b4a30, dark=0x3d2c20, stone=0x8f8874;
+  const wallCols=[0xd8b88f,0xc9a47a,0xdfc59a,0xd2b28a];
+  const roofCols=[0xa65a3a,0x8f4f36,0xb06645,0x9a583f];
+  const mkMat=(color,opts={})=>new THREE.MeshStandardMaterial({color,roughness:opts.roughness??.9,metalness:.03,flatShading:opts.flatShading??true});
+  const boxG=(w,h,d)=>new THREE.BoxGeometry(w,h,d);
+  const cylG=(rt,rb,h,seg)=>new THREE.CylinderGeometry(rt,rb,h,seg);
+  const add=(geo,mat,x,y,z,rx=0,ry=0,rz=0)=>{const m=new THREE.Mesh(geo,mat); m.position.set(x,y,z); m.rotation.set(rx,ry,rz); m.castShadow=true; m.receiveShadow=true; fort.add(m); return m;};
+  let seed=1337+ch*97;
+  const rnd=()=>{seed=(seed*1664525+1013904223)>>>0; return seed/4294967296;};
+
+  const placeHut=(gx,gz,scBase,rotBase)=>{
+    // gx,gz are local/chapter coords; convert to geographic for terrain & plateau checks.
+    const wx=gx+ox, wz=gz+oz;
+    if(nearPlateau(wx,wz)) return null;
+    if(Math.abs(gx)>150 || gz>85 || gz<-110) return null;
+    if(Math.hypot(gx-worlds[ch].camp[0],gz-worlds[ch].camp[1])<12) return null;
+    const y=terrainY(wx,wz);
+    const rot=rotBase+(rnd()-.5)*0.8;
+    const sc=scBase*(0.85+rnd()*0.35);
+    const w=(2.6+rnd()*1.2)*sc, d=(2.1+rnd()*0.8)*sc, wh=(1.35+rnd()*0.35)*sc;
+    const wall=mkMat(wallCols[(rnd()*wallCols.length)|0]);
+    const roof=mkMat(roofCols[(rnd()*roofCols.length)|0]);
+    const woodM=mkMat(wood,{roughness:.95});
+    const stoneM=mkMat(stone,{roughness:1});
+    const darkM=mkMat(dark,{roughness:.95});
+    // Embed into slope so huts don't float on uneven terrain.
+    const y0=y-0.32;
+    add(cylG(1.5*sc,1.8*sc,.18,10),mkMat(0x9b865f,{roughness:1}),gx,y0+.09,gz,0,rot,0); // packed earth
+    add(boxG(w+.35,.32,d+.35),stoneM,gx,y0+.16,gz,0,rot,0);
+    add(boxG(w,wh,d),wall,gx,y0+.32+wh/2,gz,0,rot,0);
+    const rh=0.9*sc, ov=0.34*sc, run=d/2+ov, slope=Math.hypot(run,rh), pitch=Math.atan2(rh,run);
+    const cos=Math.cos(rot), sin=Math.sin(rot);
+    const off=(lx,lz)=>[gx+lx*cos+lz*sin, gz-lx*sin+lz*cos];
+    let [rx,rz]=off(0,run/2); add(boxG(w+.6,.1,slope),roof,rx,y0+.32+wh+rh/2,rz,pitch,rot,0);
+    [rx,rz]=off(0,-run/2); add(boxG(w+.6,.1,slope),roof,rx,y0+.32+wh+rh/2,rz,-pitch,rot,0);
+    [rx,rz]=off(0,0); add(boxG(w+.65,.1,.14),mkMat(0x6f4030),rx,y0+.32+wh+rh,rz,0,rot,0);
+    [rx,rz]=off(0,d/2+.04); add(boxG(.68*sc,1.05*sc,.08),darkM,rx,y0+.32+.52*sc,rz,0,rot,0);
+    [rx,rz]=off(0,d/2+.34); add(boxG(.95*sc,.12,.45*sc),stoneM,rx,y0+.1,rz,0,rot,0);
+    for(const sx of [-1,1]){ [rx,rz]=off(sx*(w/2-.05), d/2-.05); add(boxG(.1,wh,.1),woodM,rx,y0+.32+wh/2,rz,0,rot,0); }
+    [rx,rz]=off(0,d/2+.48); add(boxG(w*.72,.06,.75*sc),woodM,rx,y0+.32+wh*.72,rz,0,rot,0);
+    if(rnd()<0.55){ [rx,rz]=off(w/2+0.9,(rnd()-.5)*d*0.5); add(cylG(.08,.36,.78*sc,7),mkMat(0xc9ab5f,{roughness:1}),rx,y0+.4*sc,rz,0,rot,0); }
+    if(rnd()<0.45){ [rx,rz]=off(-w/2-0.8,(rnd()-.5)*d); add(cylG(.04,.05,.85*sc,6),woodM,rx,y0+.42*sc,rz,0,rot,0); }
+    // small hearth stone near some homes
+    if(rnd()<0.35){ [rx,rz]=off(-w/2-1.2,0.2); add(boxG(.5,.18,.5),mkMat(0x7a7068,{roughness:1}),rx,y0+.09,rz,0,rot,0); }
+    return {x:gx,z:gz,y:y0,rot,sc};
+  };
+
+  const villagers=[];
+  for(const cl of clusters){
+    for(let i=0;i<cl.count;i++){
+      const a=rnd()*Math.PI*2, r=rnd()*cl.spread;
+      const h=placeHut(cl.cx+Math.cos(a)*r+(rnd()-.5)*1.2, cl.cz+Math.sin(a)*r+(rnd()-.5)*1.2, 1, cl.rot);
+      if(h && villagers.length < 42 && rnd() < 0.82){
+        villagers.push({x:h.x + (rnd()-.5)*2.6, z:h.z + (rnd()-.5)*2.6, rot:rnd()*Math.PI*2, s:0.85+rnd()*0.12});
+      }
+      if(h && villagers.length < 42 && rnd() < 0.35){
+        villagers.push({x:h.x + (rnd()-.5)*3.0, z:h.z + (rnd()-.5)*3.0, rot:rnd()*Math.PI*2, s:0.8+rnd()*0.1});
+      }
+    }
+  }
+  const jungle=[[-80,-38],[98,-72],[-98,12],[58,38],[-42,-78],[112,12],[-112,-58],[88,58],[-62,60],[48,-88],[-28,72],[122,-32],[-125,5],[70,78]];
+  for(const [gx,gz] of jungle){
+    const h=placeHut(gx,gz,0.88,rnd()*Math.PI);
+    if(h && villagers.length < 52 && rnd() < 0.85) villagers.push({x:h.x+(rnd()-.5)*2.2, z:h.z+(rnd()-.5)*2.2, rot:rnd()*Math.PI*2, s:0.82+rnd()*0.1});
+    if(h && villagers.length < 52 && rnd() < 0.35) villagers.push({x:h.x+(rnd()-.5)*2.8, z:h.z+(rnd()-.5)*2.8, rot:rnd()*Math.PI*2, s:0.8+rnd()*0.1});
+  }
+
+  // Villagers (simple standing civilians) near huts.
+  for(const v of villagers){
+    const y=terrainY(v.x+ox,v.z+oz)-0.06;
+    const body=mkMat([0xd97842,0x5f7a46,0xc86b3a,0x8a6a4a,0x6f7f8f,0xc59a6a][(rnd()*6)|0],{roughness:.95});
+    const skin=mkMat(0x8a5a3c,{roughness:.9});
+    const turban=mkMat([0xe08a3a,0xf0a040,0xd46d3b,0xe6d8b5,0xd98a52][(rnd()*5)|0],{roughness:.95});
+    const cloth=mkMat(0xe8dcc8,{roughness:1});
+    add(boxG(.18*v.s,.45*v.s,.18*v.s),cloth,v.x-0.08*v.s,y+.225*v.s,v.z,0,v.rot,0);
+    add(boxG(.18*v.s,.45*v.s,.18*v.s),cloth,v.x+0.08*v.s,y+.225*v.s,v.z,0,v.rot,0);
+    add(boxG(.42*v.s,.55*v.s,.24*v.s),body,v.x,y+.45*v.s+.275*v.s,v.z,0,v.rot,0);
+    add(boxG(.24*v.s,.26*v.s,.22*v.s),skin,v.x,y+1.02*v.s,v.z,0,v.rot,0);
+    add(boxG(.28*v.s,.14*v.s,.26*v.s),turban,v.x,y+1.2*v.s,v.z,0,v.rot,0);
+    if(rnd()<0.35) add(boxG(.18*v.s,.18*v.s,.18*v.s),mkMat(0x7a5a3a,{roughness:1}),v.x+0.28*v.s,y+.55*v.s,v.z+0.05*v.s,0,v.rot,0);
+    if(rnd()<0.2) add(cylG(.03,.03,.7*v.s,5),mkMat(0x6b4a30,{roughness:.95}),v.x-0.24*v.s,y+.55*v.s,v.z,0.2,v.rot,0); // staff
+  }
+
+  // Visual threat: hostile scouts lurking near villages (enemy will attack village).
+  const ambush=[[-70,-52,0.4],[-62,-58,-0.6],[108,-64,2.2],[60,46,-1.2],[-92,26,0.9],[32,64,-0.3],[-22,-74,1.7],[118,28,1.1],[-118,-10,-0.8]];
+  for(const [gx,gz,rot] of ambush){
+    const wx=gx+ox,wz=gz+oz;
+    if(nearPlateau(wx,wz)) continue;
+    const y=terrainY(wx,wz)-0.06;
+    const s=0.92;
+    const dark=mkMat(0x5a3a2a,{roughness:.95});
+    const skin=mkMat(0x7a5238,{roughness:.9});
+    const cloth=mkMat(0x6b5a48,{roughness:1});
+    const metal=mkMat(0x9a9a96,{roughness:.5,metalness:.35});
+    const woodM2=mkMat(0x6b4a30,{roughness:.95});
+    add(boxG(.18*s,.45*s,.18*s),cloth,gx-0.08*s,y+.225*s,gz,0,rot,0);
+    add(boxG(.18*s,.45*s,.18*s),cloth,gx+0.08*s,y+.225*s,gz,0,rot,0);
+    add(boxG(.42*s,.55*s,.24*s),dark,gx,y+.72*s,gz,0,rot,0);
+    add(boxG(.24*s,.26*s,.22*s),skin,gx,y+1.02*s,gz,0,rot,0);
+    add(boxG(.28*s,.12*s,.26*s),mkMat(0x7a3f2f,{roughness:.95}),gx,y+1.19*s,gz,0,rot,0);
+    add(cylG(.03,.03,1.7*s,6),woodM2,gx+0.24*s,y+.95*s,gz+0.05*s,0.12,rot,0);
+    add(boxG(.06*s,.28*s,.02*s),metal,gx+0.24*s,y+1.82*s,gz+0.05*s,0.12,rot,0);
+  }
+}
+
 function cacheForts(){
   for(let ch=0;ch<3;ch++){
     buildFort(ch);
@@ -732,7 +878,7 @@ grassMat.onBeforeCompile=s=>{
   `);
 };
 const tufts=[];
-for(let i=0;i<24000;i++){
+for(let i=0;i<9000;i++){
   const x=(rand()-.5)*46,z=rand()*82-43;
   if(Math.abs(x)<19&&z< -8)continue;
   if(Math.abs(x-Math.sin(z*.12)*1.3)<2.7)continue;
@@ -741,7 +887,7 @@ for(let i=0;i<24000;i++){
   const h=.38+rand()*.65;
   tufts.push({x,y:.01,z,a:rand()*6.28,s:[h,h,h],c:[0x829b45,0x668838,0x9aa54d,0x718e3e][Math.floor(rand()*4)]});
 }
-for(let i=0;i<22000;i++){
+for(let i=0;i<7000;i++){
   const x=(rand()-.5)*94,z=rand()*120-65;
   if(Math.abs(x)<23&&z> -43&&z<39||nearTravel(x,z))continue;
   const h=.38+rand()*.65;
@@ -750,11 +896,62 @@ for(let i=0;i<22000;i++){
 // Spatial batches let Three.js cull distant grass on the expanded maps.
 const grassTiles=new Map();
 for(const tuft of tufts){
-  const key=Math.floor(tuft.x/16)+','+Math.floor(tuft.z/16);
+  const key=Math.floor(tuft.x/30)+','+Math.floor(tuft.z/30);
   if(!grassTiles.has(key))grassTiles.set(key,[]);
   grassTiles.get(key).push(tuft);
 }
 for(const tile of grassTiles.values())instances(grassGeo,grassMat,tile);
+
+// Forested rolling hills with broadleaf canopies, tall conifers and bamboo groves.
+const hillEdge=(x,z)=>Math.max(Math.abs(x)-52,z-44,-68-z,0);
+const nearPlateau=(x,z)=>fortPlateaus.some(([fx,fz])=>Math.hypot(x-fx,z-fz)<32);
+const hillTrunks=[],hillLeaves=[],hillPines=[],hillBamboo=[],hillBambooLeaves=[];
+const hillGreens=[0x4c7139,0x5f8441,0x73914a,0x8aa054,0x5b7c43];
+const pineGreens=[0x3d6138,0x49703f,0x587e47];
+for(let i=0;i<820;i++){
+  const x=(rand()-.5)*470,z=(rand()-.5)*470,d=hillEdge(x,z);
+  if(d<9||Math.hypot(x,z)>265||nearPlateau(x,z))continue;
+  const y=terrainY(x,z),h=1+rand()*1.7,a=rand()*6.28,kind=rand();
+  if(kind<.56){
+    hillTrunks.push({x,y:y+h*.9,z,a,s:[h*.55,h*1.8,h*.55]});
+    for(let j=0;j<2;j++){
+      const ang=a+j*2.4,rr=h*.52;
+      hillLeaves.push({x:x+Math.cos(ang)*rr,y:y+(1.95+j*.42)*h,z:z+Math.sin(ang)*rr,
+        a:ang,s:[h*1.2,h*1.3,h*1.15],
+        c:hillGreens[Math.floor(rand()*hillGreens.length)]});
+    }
+  }else if(kind<.84){
+    hillTrunks.push({x,y:y+h*.8,z,a,s:[h*.45,h*1.6,h*.45]});
+    for(let j=0;j<2;j++)
+      hillPines.push({x,y:y+(1.2+j*.95)*h,z,a:a+j*.5,
+        s:[h*(1.15-j*.28),h*(1.1-j*.15),h*(1.15-j*.28)],
+        c:pineGreens[Math.floor(rand()*pineGreens.length)]});
+  }else{
+    for(let j=0;j<2;j++){
+      const bx=x+(rand()-.5)*1.4,bz=z+(rand()-.5)*1.4,bh=h*(.9+rand()*.5);
+      hillBamboo.push({x:bx,y:y+bh*1.2,z:bz,a:rand()*6.28,s:[1,bh*2.4,1]});
+      hillBambooLeaves.push({x:bx,y:y+bh*2.25,z:bz,a:rand()*6.28,s:[.65,bh*.6,.65],
+        c:hillGreens[Math.floor(rand()*hillGreens.length)]});
+    }
+  }
+}
+instances(new THREE.CylinderGeometry(.11,.18,1,6),mat(0x6d5237),hillTrunks);
+instances(new THREE.IcosahedronGeometry(1,0),mat(0xffffff),hillLeaves);
+instances(new THREE.ConeGeometry(1,1,7),mat(0xffffff),hillPines);
+instances(new THREE.CylinderGeometry(.045,.055,1,5),mat(0x88a259),hillBamboo);
+instances(new THREE.ConeGeometry(1,1,5),mat(0xffffff),hillBambooLeaves);
+const hillGrass=new Map();
+for(let i=0;i<2600;i++){
+  const x=(rand()-.5)*440,z=(rand()-.5)*440;
+  if(hillEdge(x,z)<5||Math.hypot(x,z)>225||nearPlateau(x,z))continue;
+  const key=Math.floor(x/36)+','+Math.floor(z/36);
+  if(!hillGrass.has(key))hillGrass.set(key,[]);
+  const h=.45+rand()*.8;
+  hillGrass.get(key).push({x,y:terrainY(x,z)+.01,z,a:rand()*6.28,s:[h,h,h],
+    c:[0x829b45,0x668838,0x9aa54d,0x718e3e][Math.floor(rand()*4)]});
+}
+for(const tile of hillGrass.values())instances(grassGeo,grassMat,tile);
+
 // Vegetation between the forts stays in geographic coordinates during travel.
 sharedTerrain=new THREE.Group();scene.add(sharedTerrain);
 {
@@ -767,13 +964,13 @@ sharedTerrain=new THREE.Group();scene.add(sharedTerrain);
     [campLocations[0],V(-62,0,48),campLocations[1]],
     [campLocations[1],V(40,0,12),V(84,0,-35),campLocations[2]]
   ].flatMap(points=>new THREE.CatmullRomCurve3(points).getPoints(90));
-  for(let i=0;i<32000;i++){
+  for(let i=0;i<8500;i++){
     const x=geographicBounds.minX+random()*(geographicBounds.maxX-geographicBounds.minX);
     const z=geographicBounds.minZ+random()*(geographicBounds.maxZ-geographicBounds.minZ);
     if(origins.some(([ox,oz])=>Math.hypot(x-ox,z-oz+14)<37))continue;
     if(worlds.some((w,j)=>Math.hypot(x-origins[j][0]-w.camp[0],z-origins[j][1]-w.camp[1])<13))continue;
     if(roadSamples.some(p=>(p.x-x)**2+(p.z-z)**2<7))continue;
-    const key=Math.floor(x/20)+','+Math.floor(z/20);
+    const key=Math.floor(x/36)+','+Math.floor(z/36);
     if(!tiles.has(key))tiles.set(key,[]);
     tiles.get(key).push([x,z,.35+random()*.6,random()*6.28,Math.floor(random()*4)]);
   }
@@ -819,15 +1016,20 @@ for(let i=0;i<12;i++){
 
 // Cloud banks and drifting motes add movement at different depths.
 const clouds=new THREE.Group();scene.add(clouds);
-const cloudMat=new THREE.MeshStandardMaterial({color:0xf6dfc1,roughness:1,flatShading:true,transparent:true,opacity:.72,depthWrite:false});
+const cloudMat=new THREE.MeshBasicMaterial({color:0xfff1dc,transparent:true,opacity:.62,depthWrite:false,fog:true});
 const cloudGeo=new THREE.IcosahedronGeometry(1,1);
-for(let i=0;i<24;i++){
-  const a=rand()*6.28,r=65+rand()*95,x=Math.cos(a)*r,z=Math.sin(a)*r,y=12+rand()*24;
-  for(let j=0;j<4;j++){
-    const m=new THREE.Mesh(cloudGeo,cloudMat);
-    m.position.set(x+j*5,y+rand()*2,z+rand()*4);m.scale.set(7+rand()*7,1+rand()*2,4+rand()*5);clouds.add(m);
-  }
+const cloudDummy=new THREE.Object3D(),cloudPuffs=[];
+for(let i=0;i<22;i++){
+  const a=rand()*6.28,r=75+rand()*175,x=Math.cos(a)*r,z=Math.sin(a)*r,y=22+rand()*46;
+  for(let j=0;j<3;j++)
+    cloudPuffs.push({x:x+j*5,y:y+rand()*2,z:z+rand()*4,sx:7+rand()*10,sy:1+rand()*2.4,sz:4+rand()*6});
 }
+const cloudMesh=new THREE.InstancedMesh(cloudGeo,cloudMat,cloudPuffs.length);
+cloudPuffs.forEach((p,i)=>{
+  cloudDummy.position.set(p.x,p.y,p.z);cloudDummy.scale.set(p.sx,p.sy,p.sz);
+  cloudDummy.updateMatrix();cloudMesh.setMatrixAt(i,cloudDummy.matrix);
+});
+cloudMesh.frustumCulled=false;clouds.add(cloudMesh);
 const moteCount=180,moteGeo=new THREE.BufferGeometry(),motePos=[];
 for(let i=0;i<moteCount;i++)motePos.push((rand()-.5)*48,rand()*6,(rand()-.5)*80);
 moteGeo.setAttribute('position',new THREE.Float32BufferAttribute(motePos,3));
@@ -842,8 +1044,8 @@ mistCtx.fillStyle=mistGrad;mistCtx.fillRect(0,0,256,64);
 const mistTex=new THREE.CanvasTexture(mistCanvas);mistTex.colorSpace=THREE.SRGBColorSpace;
 const mistMat=new THREE.SpriteMaterial({map:mistTex,transparent:true,opacity:.38,depthWrite:false});
 const mist=[];
-for(let i=0;i<22;i++){
-  const a=i/22*Math.PI*2,r=43+rand()*35;
+for(let i=0;i<12;i++){
+  const a=i/12*Math.PI*2,r=43+rand()*35;
   const m=new THREE.Sprite(mistMat),x=Math.cos(a)*r,z=Math.sin(a)*r;
   m.position.set(x,-5+rand()*8,z);m.scale.set(20+rand()*23,2+rand()*3,1);
   scene.add(m);mist.push({m,x});
@@ -865,24 +1067,166 @@ function chapterCard(n){
   sound.event('chapter');
 }
 
-function character(hero){
+// Detailed procedural Mavala warrior, inspired by period Maratha sculpture.
+// Parts are collected per colour and merged so the figure stays lightweight.
+const smooth={flatShading:false,roughness:.76};
+const geoCache=new Map();
+function cachedGeo(key,make){
+  if(!geoCache.has(key))geoCache.set(key,make());
+  return geoCache.get(key);
+}
+const _sculptDummy=new THREE.Object3D();
+function sculptor(){
+  const buckets=new Map();
+  const add=(color,geo,x=0,y=0,z=0,rx=0,ry=0,rz=0,sx=1,sy=1,sz=1,opts=smooth)=>{
+    const key=color+'|'+JSON.stringify(opts);
+    const g=geo.clone();
+    _sculptDummy.position.set(x,y,z);_sculptDummy.rotation.set(rx,ry,rz);
+    _sculptDummy.scale.set(sx,sy,sz);_sculptDummy.updateMatrix();
+    g.applyMatrix4(_sculptDummy.matrix);
+    if(!buckets.has(key))buckets.set(key,{color,opts,geos:[]});
+    buckets.get(key).geos.push(g);
+  };
+  const lathe=(color,points,seg,x,y,z,rx=0,ry=0,rz=0,sx=1,sy=1,sz=1,opts=smooth)=>
+    add(color,new THREE.LatheGeometry(points.map(([r,h])=>new THREE.Vector2(r,h)),seg),x,y,z,rx,ry,rz,sx,sy,sz,opts);
+  const torus=(color,r,tube,seg,x,y,z,rx=Math.PI/2,ry=0,rz=0,sx=1,sy=1,sz=1,opts=smooth)=>
+    add(color,new THREE.TorusGeometry(r,tube,6,seg),x,y,z,rx,ry,rz,sx,sy,sz,opts);
+  const box=(color,w,h,d,x,y,z,rx=0,ry=0,rz=0,sx=1,sy=1,sz=1,opts=smooth)=>
+    add(color,new THREE.BoxGeometry(w,h,d),x,y,z,rx,ry,rz,sx,sy,sz,opts);
+  const ball=(color,r,seg,x,y,z,rx=0,ry=0,rz=0,sx=1,sy=1,sz=1,opts=smooth)=>
+    add(color,new THREE.SphereGeometry(r,seg,Math.max(6,seg>>1)),x,y,z,rx,ry,rz,sx,sy,sz,opts);
+  const cyl=(color,r1,r2,h,seg,x,y,z,rx=0,ry=0,rz=0,sx=1,sy=1,sz=1,opts=smooth)=>
+    add(color,new THREE.CylinderGeometry(r1,r2,h,seg),x,y,z,rx,ry,rz,sx,sy,sz,opts);
+  const flush=parent=>{
+    for(const {color,opts,geos} of buckets.values()){
+      const merged=geos.length===1?geos[0]:mergeGeometries(geos,false);
+      if(!merged)continue;
+      const m=new THREE.Mesh(merged,mat(color,opts));
+      m.castShadow=true;m.receiveShadow=true;parent.add(m);
+      if(geos.length>1)geos.forEach(g=>g.dispose());
+    }
+    buckets.clear();
+  };
+  return {add,lathe,torus,box,ball,cyl,flush};
+}
+// Maratha pheta: wrapped folds, broad front pleat, gold band, back tail and kalgi.
+function pheta(s,y,turban,trim,plume,fine=true,x=0,z=0){
+  s.lathe(turban,[[.19,-.06],[.235,-.02],[.245,.06],[.225,.14],[.17,.19],[.03,.21]],fine?14:9,x,y,z);
+  for(let i=0;i<(fine?4:2);i++){
+    s.torus(turban,.205+i*.007,.035,fine?14:9,x,y-.01+i*.045,z,
+      Math.PI/2+(i%2?.1:-.1),0,(i-1.5)*.085,1,1,1);
+  }
+  for(let i=0;i<(fine?3:1);i++)
+    s.box(turban,.19,.075,.055,x,y+.015-i*.042,z+.205-i*.012,-.12+i*.08,0,0);
+  s.torus(trim,.218,.014,fine?14:9,x,y+.055,z,Math.PI/2,.12,-.08);
+  s.box(turban,.12,.27,.045,x,y-.15,z-.19,.32,0,0);
+  if(fine)s.box(turban,.09,.22,.035,x-.05,y-.17,z-.17,.36,.2,.1);
+  if(plume){
+    s.cyl(0xc94b2b,.012,.045,.2,7,x,y+.27,z-.02,-.28,0,0);
+    s.ball(0xf2d79b,.032,7,x,y+.36,z-.06,0,0,0,.5,1.3);
+  }
+}
+// Sculpted head with nose, brows, eyes, moustache, ears and tilak.
+function face(s,hero,skin,hair,fine=true){
+  s.cyl(skin,.075,.09,.15,fine?10:7,0,1.44,0);
+  s.ball(skin,.185,fine?14:9,0,1.61,0,0,0,0,1,1.13,1.03);
+  s.ball(skin,.125,fine?10:7,0,1.49,.045,0,0,0,1,.85,1.05);
+  s.cyl(skin,.028,.018,.075,6,0,1.585,.185,.22,0,0);
+  for(const side of [-1,1]){
+    if(fine){
+      s.ball(hair,.032,8,side*.072,1.642,.166,0,0,-side*.22,1.6,.35,.6);
+      s.ball(0x271b15,.017,7,side*.07,1.615,.178,0,0,0,1,.75,.65);
+      s.ball(skin,.038,8,side*.185,1.59,-.01,0,0,side*.2,.55,1,1);
+      if(hero)s.torus(0xe9b95a,.024,.008,8,side*.19,1.555,-.01,0,Math.PI/2,0);
+    }
+    // Curled moustache: two tapered swept wings.
+    s.cyl(hair,.016,.006,.13,6,side*.078,1.518,.18,0,0,-side*1.15);
+    if(fine)s.cyl(hair,.009,.004,.07,6,side*.145,1.53,.165,0,0,-side*.45);
+  }
+  if(hero){
+    s.box(0xd9482f,.018,.065,.012,0,1.695,.178,-.1,0,0);
+    s.box(0xd9482f,.048,.014,.012,0,1.715,.178);
+    s.box(hair,.055,.04,.03,0,1.475,.145);
+  }
+}
+function character(hero,fine=hero){
   const root=new THREE.Group();scene.add(root);
   const body=new THREE.Group();root.add(body);
+  const skin=hero?0xb98059:0xb07a55,hair=0x2c1d16;
   const cloth=hero?0xd98a30:0xa38a60;
-  cone(body,0,.65,0,.31,.39,.72,cloth,8);
-  cone(body,0,1.32,0,.16,.2,.12,0xa36f4c,8);
-  const head=mesh(body,new THREE.IcosahedronGeometry(.23,1),0xb98059,0,1.59,0);
-  head.scale.y=1.12;
-  cone(body,0,1.73,0,.21,.26,.17,hero?0xe5a03c:0xc1a06c,9);
+  const turban=hero?0xe5a03c:0xc1a06c,trim=hero?0xf0c46a:0x9b7d4f;
+  const dhoti=hero?0xe8d8b8:0xd8c6a4,red=0x9c4b2c,gold=0xe5b85c;
+  const s=sculptor();
+  // Pleated dhoti with kumkum border and angarkha coat with flared hem.
+  s.lathe(dhoti,[[.19,.32],[.215,.42],[.225,.62],[.245,.82],[.255,.94]],fine?14:9,0,0,0);
+  if(fine)for(let i=0;i<10;i++){
+    const a=i*Math.PI/5;
+    s.cyl(dhoti,.028,.035,.56,5,Math.sin(a)*.228,.62,Math.cos(a)*.228,0,a,0);
+  }
+  s.torus(red,.235,.022,fine?16:10,0,.36,0);
+  if(fine)s.torus(gold,.238,.008,16,0,.395,0);
+  s.lathe(cloth,[[.27,.86],[.275,.96],[.245,1.08],[.275,1.24],[.295,1.35],[.22,1.42]],fine?16:10,0,0,0);
+  s.torus(red,.272,.014,fine?16:10,0,.9,0);
+  if(fine){
+    s.torus(gold,.115,.018,12,0,1.4,.035,Math.PI/2-.28,0,0,.95,1,.7);
+    s.box(cloth,.075,.42,.025,0,1.17,.265,-.06,0,0);
+    for(let i=0;i<3;i++)s.ball(gold,.014,7,0,1.04+i*.11,.28);
+    s.torus(gold,.12,.012,12,0,1.38,0);
+  }
+  s.box(hero?0xe5a03c:0xc2a87e,.44,.085,.4,0,1.36,0,0,0,0);
+  s.torus(red,.252,.04,fine?16:10,0,1.0,0);
+  s.box(red,.095,.58,.05,-.05,1.16,.245,.08,0,.42);
+  if(fine){
+    s.box(red,.12,.42,.045,-.24,.75,.14,.12,0,-.12);
+    s.box(gold,.025,.42,.05,-.3,.75,.14,.12,0,-.12);
+  }
+  face(s,hero,skin,hair,fine);
+  pheta(s,1.76,turban,trim,hero,fine);
+  // Round dhal shield, bhala spear and curved talwar for the hero.
+  if(hero){
+    s.lathe(0x6b442c,[[0,-.045],[.13,-.04],[.22,-.015],[.245,.02]],16,-.44,1.06,.14,0,0,-.24);
+    s.torus(gold,.235,.022,16,-.44,1.06,.14,0,-.24,0);
+    s.ball(gold,.075,10,-.47,1.06,.19,0,-.24,0,.25,1,.25);
+    for(let i=0;i<8;i++){
+      const a=i*Math.PI/4;
+      s.ball(gold,.014,6,-.44+Math.cos(a)*.2,1.06+Math.sin(a)*.2,.16);
+    }
+    s.cyl(0x6b4a2e,.025,.027,1.85,7,.43,.92,.14);
+    s.lathe(0xc4ccd2,[[0,.0],[.045,.04],[.062,.13],[.03,.23],[0,.28]],8,.43,1.85,.14);
+    s.torus(gold,.032,.012,8,.43,1.82,.14,Math.PI/2,0,0);
+    s.box(0xd98a30,.02,.2,.11,.43,1.72,.14);
+    const sabre=new THREE.CatmullRomCurve3([
+      new THREE.Vector3(-.34,.99,.05),new THREE.Vector3(-.4,.9,.19),
+      new THREE.Vector3(-.44,.78,.28),new THREE.Vector3(-.41,.68,.25)]);
+    s.add(0xbfc7cd,new THREE.TubeGeometry(sabre,10,.018,5,false));
+    s.cyl(0x5a3b26,.03,.028,.24,6,-.33,1.03,.03,.35,0,.4);
+  }
+  s.flush(body);
   const legs=[],arms=[];
   for(const side of [-1,1]){
-    const leg=new THREE.Group();leg.position.set(side*.16,.72,0);body.add(leg);
-    cone(leg,0,-.62,0,.105,.09,.62,0xe0c59c,7);
-    block(leg,0,-.72,.07,.18,.13,.36,0x624832);legs.push(leg);
-    const arm=new THREE.Group();arm.position.set(side*.34,1.3,0);body.add(arm);
-    cone(arm,0,-.48,0,.105,.085,.48,cloth,7);
-    mesh(arm,new THREE.IcosahedronGeometry(.095,0),0xb98059,0,-.51,0);
-    arm.rotation.z=side*.12;arms.push(arm);
+    const leg=new THREE.Group();leg.position.set(side*.14,.76,0);body.add(leg);
+    const ls=sculptor();
+    ls.cyl(dhoti,.12,.095,.28,fine?9:6,0,-.14,0);
+    ls.cyl(skin,.075,.068,.35,fine?9:6,0,-.42,0);
+    if(fine){
+      ls.cyl(0xe4d6bd,.08,.075,.28,9,0,-.45,0);
+      for(let i=0;i<3;i++)ls.torus(0xd2bfa1,.078,.009,9,0,-.34-i*.09,0);
+      ls.cyl(gold,.012,.012,.1,6,0,-.615,.09,Math.PI/2,0,0);
+    }
+    ls.ball(0x5a3b26,.09,8,0,-.64,.025,0,0,0,1,.7,1.55);
+    ls.flush(leg);legs.push(leg);
+    const arm=new THREE.Group();arm.position.set(side*.32,1.34,0);body.add(arm);
+    const as=sculptor();
+    as.ball(cloth,.1,fine?9:6,0,-.045,0,0,0,0,1,.9,1);
+    as.cyl(cloth,.095,.082,.25,fine?9:6,0,-.17,0);
+    if(fine){
+      as.torus(gold,.09,.014,10,0,-.27,0);
+      as.torus(gold,.07,.015,10,0,-.19,0);
+      as.torus(gold,.062,.011,10,0,-.55,0);
+    }
+    as.cyl(skin,.066,.058,.32,fine?9:6,0,-.42,0);
+    as.ball(skin,.068,8,0,-.62,.01,0,0,0,1,1.15,.9);
+    as.flush(arm);arm.rotation.z=side*.1;arms.push(arm);
   }
   const capeGeo=new THREE.PlaneGeometry(.56,.83,4,6);
   const cape=mesh(body,capeGeo,hero?0xc77a27:0x80694c,0,1.02,-.28,{side:THREE.DoubleSide});
@@ -916,19 +1260,34 @@ function mountedMavala(coat,cloth){
   }
   const tail=new THREE.Group();tail.position.set(0,1.25,-.67);body.add(tail);
   const tuft=oval(tail,0,-.3,-.14,.105,.39,.11,0x463429);tuft.rotation.x=.3;
-  oval(body,0,1.46,-.09,.37,.1,.43,0x87522f);
-  // Seated rider.
-  cone(body,0,1.56,-.08,.23,.28,.57,cloth,8);
+  // Decorated saddlecloth in kumkum red and saffron.
+  oval(body,0,1.46,-.09,.4,.095,.46,0xb4492c);
+  oval(body,0,1.5,-.09,.36,.05,.41,0xd98a30);
+  // Seated Mavala: angarkha, white dhoti, patka and pheta turban.
+  cone(body,0,1.56,-.08,.22,.29,.58,cloth,8);
+  cone(body,0,1.64,-.08,.24,.24,.08,0x8e462b,8);
+  const sash=block(body,0,1.89,.14,.07,.42,.05,0xa13f2b);sash.rotation.z=.45;
   oval(body,0,2.28,-.07,.17,.21,.17,0xb98059);
-  cone(body,0,2.4,-.07,.17,.2,.14,0xe3a34b,9);
+  block(body,0,2.3,.09,.035,.05,.02,0xd9482f);
+  const ms=sculptor();
+  pheta(ms,2.42,0xe3a34b,0xf2c66d,cloth===0xd98a30,false,0,-.07);
+  for(const side of [-1,1])
+    ms.cyl(0x2c1d16,.014,.006,.12,6,side*.065,2.19,.08,0,0,-side*1.15);
+  ms.flush(body);
   for(const side of [-1,1]){
-    const thigh=oval(body,side*.26,1.56,-.05,.12,.12,.33,0xd8bd94);thigh.rotation.x=.3;
-    cone(body,side*.34,1.15,.13,.08,.075,.37,0xd8bd94,7);
+    const thigh=oval(body,side*.26,1.56,-.05,.12,.12,.33,0xe8d8b8);thigh.rotation.x=.3;
+    cone(body,side*.34,1.15,.13,.08,.075,.37,0xe0c59c,7);
     oval(body,side*.34,1.13,.2,.085,.07,.16,0x624832);
     const arm=oval(body,side*.27,1.88,.08,.085,.25,.085,cloth);arm.rotation.x=-.6;
   }
-  oval(body,-.34,1.86,-.14,.065,.24,.23,0x785337);
-  oval(body,-.40,1.86,-.14,.045,.075,.075,0xb99a5c);
+  oval(body,-.4,1.88,-.12,.075,.22,.22,0x785337);
+  oval(body,-.45,1.88,-.12,.05,.075,.075,0xe5b85c);
+  // Bhala lance held forward with a small saffron pennant.
+  const lance=new THREE.Group();lance.position.set(.38,1.85,.02);lance.rotation.x=1.02;
+  body.add(lance);
+  cone(lance,0,-.55,0,.026,.026,2.05,0x6b4a2e,5);
+  cone(lance,0,1.5,0,.06,.005,.24,0xb9c0c4,5);
+  block(lance,0,1.25,0,.02,.18,.11,0xd98a30);
   return {root,body,legs,tail};
 }
 const riders=[
@@ -958,9 +1317,48 @@ function animateEncounterRiders(t,active){
     r.tail.rotation.z=Math.sin(t*2+i)*.15;
   });
 }
-const roamers=Array.from({length:5},()=>character(false));
-const trainees=Array.from({length:3},()=>character(false));
-const campers=Array.from({length:3},()=>character(false));
+const roamers=Array.from({length:5},()=>character(false,false));
+const trainees=Array.from({length:3},()=>character(false,true));
+const campers=Array.from({length:3},()=>character(false,false));
+// Drop-in CC BY Mavala GLB (assets/mavala.glb or embedded base64).
+// Falls back silently to the original procedural characters when absent.
+const mavalaMixers=[];
+function installMavalaModel(){
+  const loader=new GLTFLoader();
+  const apply=gltf=>{
+    const src=gltf.scene;
+    const box=new THREE.Box3().setFromObject(src);
+    const size=box.getSize(new THREE.Vector3()),center=box.getCenter(new THREE.Vector3());
+    const scale=1.85/(size.y||1);
+    const targets=compactUI.matches?[hero,...roamers.slice(0,2)]:[hero,...roamers,...trainees,...campers];
+    for(const actor of targets){
+      const model=actor===hero?src:cloneSkinned(src);
+      model.scale.setScalar(scale);
+      model.position.set(-center.x*scale,-box.min.y*scale,-center.z*scale);
+      model.traverse(o=>{if(o.isMesh){o.castShadow=true;o.receiveShadow=true}});
+      actor.body.clear();actor.body.add(model);actor.customModel=true;
+      if(gltf.animations?.length){
+        const mixer=new THREE.AnimationMixer(model);
+        mixer.clipAction(gltf.animations[0]).play();
+        mavalaMixers.push(mixer);
+      }
+    }
+    const credit=el('modelCredit');if(credit)credit.hidden=false;
+  };
+  const parse=buf=>loader.parse(buf,'',apply,e=>console.warn('Mavala model could not be parsed:',e));
+  const b64=window.MAVALA_MODEL_BASE64;
+  if(b64){
+    try{
+      const bin=atob(b64),arr=new Uint8Array(bin.length);
+      for(let i=0;i<bin.length;i++)arr[i]=bin.charCodeAt(i);
+      parse(arr.buffer);return;
+    }catch(e){console.warn('Embedded Mavala data invalid:',e)}
+  }
+  // file:// blocks fetch of sibling files; offline use relies on the embedded data.
+  if(location.protocol==='file:')return;
+  fetch('assets/mavala.glb').then(r=>r.ok?r.arrayBuffer():null).then(b=>{if(b)parse(b)}).catch(()=>{});
+}
+installMavalaModel();
 function animateCourtyard(t){
   riders.forEach((r,i)=>{
     const a=t*.075+i*Math.PI*2/3,rx=4.5,rz=6;
@@ -983,8 +1381,10 @@ function animateCourtyard(t){
     r.root.visible=phase!=='battle';
     r.root.rotation.y=Math.PI;
     r.body.position.y=Math.abs(Math.sin(t*2+i))*.035;
-    r.legs.forEach((leg,j)=>leg.rotation.x=Math.sin(t*2+i+j*Math.PI)*.14);
-    r.arms.forEach((arm,j)=>arm.rotation.x=Math.sin(t*2+i+j*Math.PI)*.6);
+    if(!r.customModel){
+      r.legs.forEach((leg,j)=>leg.rotation.x=Math.sin(t*2+i+j*Math.PI)*.14);
+      r.arms.forEach((arm,j)=>arm.rotation.x=Math.sin(t*2+i+j*Math.PI)*.6);
+    }
   });
   campers.forEach((r,i)=>{
     r.root.visible=['talk','harvest','ready'].includes(phase);
@@ -1017,41 +1417,86 @@ for(const plot of plots){
   stalk.castShadow=grain.castShadow=true;group.add(stalk,grain);
 }
 
-// Stylized groups represent an abstract encounter. No weapon models are used.
+// Stylized Mavalas in angarkha, white dhoti, patka, pheta turban, dhal & bhala.
 const unitCount=24, unitParts=[];
 function unitPart(geometry,color,count=unitCount){
   const m=new THREE.InstancedMesh(geometry,mat(color),count);
   // Instance transforms change across the whole map every frame.
   m.frustumCulled=false;m.castShadow=true;m.visible=false;scene.add(m);unitParts.push(m);return m;
 }
+const unitDhoti=unitPart(new THREE.CylinderGeometry(.24,.27,.4,7),0xffffff);
 const unitBody=unitPart(new THREE.CylinderGeometry(.24,.3,.64,7),0xffffff);
+const unitSash=unitPart(new THREE.BoxGeometry(.085,.6,.055).rotateZ(.48),0xffffff);
 const unitHead=unitPart(new THREE.IcosahedronGeometry(.18,1),0xb98059);
-const unitTurban=unitPart(new THREE.CylinderGeometry(.17,.21,.15,8),0xffffff);
+const unitPheta=unitPart(new THREE.TorusGeometry(.18,.06,5,10),0xffffff);
+const unitPhetaTop=unitPart(new THREE.CylinderGeometry(.15,.19,.09,8),0xffffff);
+const unitPhetaTail=unitPart(new THREE.BoxGeometry(.12,.24,.05),0xffffff);
 const unitLeg=unitPart(new THREE.CylinderGeometry(.075,.065,.55,5),0xd7bd95,unitCount*2);
 const unitArm=unitPart(new THREE.CylinderGeometry(.075,.065,.43,5),0xffffff,unitCount*2);
 const unitFoot=unitPart(new THREE.BoxGeometry(.15,.12,.29),0x604733,unitCount*2);
-const unitBelt=unitPart(new THREE.CylinderGeometry(.265,.28,.1,7),0x795332);
-// Round decorative shields carried by the visible groups.
-const unitShield=unitPart(new THREE.SphereGeometry(1,12,8),0x785337);
-const unitBoss=unitPart(new THREE.SphereGeometry(1,8,6),0xb99a5c);
+const unitBelt=unitPart(new THREE.CylinderGeometry(.265,.28,.1,7),0x8e462b);
+// Round dhal shield with a brass rim and boss, plus a bhala spear.
+const unitShield=unitPart(new THREE.SphereGeometry(1,12,8),0xffffff);
+const unitShieldRim=unitPart(new THREE.TorusGeometry(.245,.028,5,12),0xe5b85c);
+const unitBoss=unitPart(new THREE.SphereGeometry(1,8,6),0xffffff);
+const unitSpear=unitPart(new THREE.CylinderGeometry(.022,.022,1.55,5),0x6b4a2e);
+const unitSpearTip=unitPart(new THREE.ConeGeometry(.055,.22,5),0xb9c0c4);
+const unitPennant=unitPart(new THREE.BoxGeometry(.025,.16,.1),0xffffff);
+const unitDummy=new THREE.Object3D(), units=[];
+function posePart(part,i,x,y,z,sx=1,sy=1,sz=1,angle=0,tilt=0){
+  unitDummy.position.set(x,y,z);unitDummy.scale.set(sx,sy,sz);
+  unitDummy.rotation.set(tilt,angle,0,'YXZ');unitDummy.updateMatrix();part.setMatrixAt(i,unitDummy.matrix);
+}
 function poseShield(i,x,y,z,angle,size){
   const sx=x-Math.cos(angle)*.36*size+Math.sin(angle)*.12*size;
   const sz=z+Math.sin(angle)*.36*size+Math.cos(angle)*.12*size;
   posePart(unitShield,i,sx,y,sz,.24*size,.27*size,.075*size,angle);
+  posePart(unitShieldRim,i,sx,y,sz,size,size,size,angle);
   posePart(unitBoss,i,sx+Math.sin(angle)*.065*size,y,sz+Math.cos(angle)*.065*size,
     .085*size,.085*size,.055*size,angle);
 }
-const unitDummy=new THREE.Object3D(), units=[];
 for(let i=0;i<unitCount;i++){
   const side=i<12?0:1,j=i%12;
   units.push({side,j,phase:rand()*6.28});
-  const c=new THREE.Color(side===0?0xd78a32:0x668ca0);
-  unitBody.setColorAt(i,c);unitTurban.setColorAt(i,c);
+  const maratha=side===0;
+  const c=new THREE.Color(maratha?0xd78a32:0x668ca0);
+  unitDhoti.setColorAt(i,new THREE.Color(maratha?0xe8d8b8:0xd2c9b8));
+  unitBody.setColorAt(i,c);unitSash.setColorAt(i,new THREE.Color(maratha?0xa13f2b:0xc2a15f));
+  unitPheta.setColorAt(i,c);unitPhetaTop.setColorAt(i,c);unitPhetaTail.setColorAt(i,c);
   unitArm.setColorAt(i*2,c);unitArm.setColorAt(i*2+1,c);
+  unitShield.setColorAt(i,new THREE.Color(maratha?0x785337:0x4a5c6b));
+  unitBoss.setColorAt(i,new THREE.Color(maratha?0xe5b85c:0xc9b48a));
+  unitPennant.setColorAt(i,new THREE.Color(maratha?0xd98a30:0x9aa8b4));
 }
-function posePart(part,i,x,y,z,sx=1,sy=1,sz=1,angle=0,tilt=0){
-  unitDummy.position.set(x,y,z);unitDummy.scale.set(sx,sy,sz);
-  unitDummy.rotation.set(tilt,angle,0);unitDummy.updateMatrix();part.setMatrixAt(i,unitDummy.matrix);
+for(const p of unitParts)if(p.instanceColor)p.instanceColor.needsUpdate=true;
+function poseSoldier(i,x,y,z,angle,size,bob,legTilt,armTilt){
+  posePart(unitDhoti,i,x,(.55+bob)*size,z,size,size,size,angle);
+  posePart(unitBody,i,x,(.95+bob)*size,z,size,size,size,angle);
+  posePart(unitSash,i,x-Math.sin(angle)*.17*size,(1.02+bob)*size,z-Math.cos(angle)*.17*size,
+    size,size,size,angle);
+  posePart(unitHead,i,x,(1.43+bob)*size,z,size,size,size);
+  posePart(unitPheta,i,x,(1.57+bob)*size,z,size,size,size,Math.PI/2);
+  posePart(unitPhetaTop,i,x,(1.65+bob)*size,z,size,size,size);
+  posePart(unitPhetaTail,i,x-Math.sin(angle)*.17*size,(1.45+bob)*size,z-Math.cos(angle)*.17*size,
+    size,size,size,angle);
+  posePart(unitBelt,i,x,(.78+bob)*size,z,size,size,size,angle);
+  poseShield(i,x,(1.03+bob)*size,z,angle,size);
+  // Bhala spear held in the right hand, leaning slightly forward.
+  const sx=x+Math.cos(angle)*.34*size,sz=z-Math.sin(angle)*.34*size;
+  posePart(unitSpear,i,sx,(1.05+bob)*size,sz,size,size,size,angle,.1);
+  posePart(unitSpearTip,i,sx+Math.sin(angle)*.1*size,(1.9+bob)*size,sz+Math.cos(angle)*.1*size,
+    size,size,size,angle,.1);
+  posePart(unitPennant,i,sx+Math.sin(angle)*.09*size,(1.72+bob)*size,sz+Math.cos(angle)*.09*size,
+    size,size,size,angle,.1);
+  for(let k=0;k<2;k++){
+    const off=(k?-.13:.13)*size;
+    const lx=x+Math.cos(angle)*off,lz=z-Math.sin(angle)*off;
+    posePart(unitLeg,i*2+k,lx,(.34+bob)*size,lz,size,size,size,angle,legTilt+k*Math.PI*.2);
+    posePart(unitFoot,i*2+k,lx+Math.sin(angle)*.05*size,.07*size,lz+Math.cos(angle)*.05*size,
+      size,size,size,angle);
+    posePart(unitArm,i*2+k,x+Math.cos(angle)*(k?-.28:.28)*size,(1+bob)*size,
+      z-Math.sin(angle)*(k?-.28:.28)*size,size,size,size,angle,armTilt*(k?1:-1));
+  }
 }
 function animateUnits(elapsed,active){
   unitParts.forEach(p=>p.visible=active);
@@ -1078,20 +1523,7 @@ function animateUnits(elapsed,active){
     z+=battleSites[chapter][1]-(chapter===0?-1:-15.5);
     const bob=Math.abs(Math.sin(elapsed*7+u.phase))*.045;
     const angle=u.side?Math.PI*withdraw:Math.PI;
-    posePart(unitBody,i,x,(.95+bob)*size,z,size,size,size,angle);
-    posePart(unitHead,i,x,(1.43+bob)*size,z,size,size,size);
-    posePart(unitTurban,i,x,(1.6+bob)*size,z,size,size,size);
-    posePart(unitBelt,i,x,(.78+bob)*size,z,size,size,size,angle);
-    poseShield(i,x,(1.03+bob)*size,z,angle,size);
-    for(let k=0;k<2;k++){
-      const off=(k?-.13:.13)*size,step=Math.sin(elapsed*7+u.phase+k*Math.PI)*.12*size;
-      const lx=x+Math.cos(angle)*off,lz=z-Math.sin(angle)*off;
-      posePart(unitLeg,i*2+k,lx,(.34+bob)*size,lz,size,size,size,angle,Math.sin(elapsed*7+u.phase+k*Math.PI)*.45);
-      posePart(unitFoot,i*2+k,lx+Math.sin(angle)*step,.07*size,lz+Math.cos(angle)*step,size,size,size,angle);
-      const side=k?-.28:.28;
-      posePart(unitArm,i*2+k,x+Math.cos(angle)*side*size,(1.0+bob)*size,z-Math.sin(angle)*side*size,
-        size,size,size,angle,Math.sin(elapsed*8+u.phase+k*Math.PI)*.85);
-    }
+    poseSoldier(i,x,0,z,angle,size,bob,Math.sin(elapsed*7+u.phase)*.45,Math.sin(elapsed*8+u.phase)*.85);
   });
   unitParts.forEach(p=>p.instanceMatrix.needsUpdate=true);
 }
@@ -1105,18 +1537,7 @@ function animateMarch(progress,t){
     const angle=Math.atan2(dir.x,dir.z),side=(u.j%3-1)*.65;
     const x=pos.x+Math.cos(angle)*side,z=pos.z-Math.sin(angle)*side;
     const size=u.side ? .001 : 1,bob=Math.abs(Math.sin(t*5.8+u.phase))*.035;
-    posePart(unitBody,i,x,(.95+bob)*size,z,size,size,size,angle);
-    posePart(unitHead,i,x,(1.43+bob)*size,z,size,size,size);
-    posePart(unitTurban,i,x,(1.6+bob)*size,z,size,size,size);
-    posePart(unitBelt,i,x,(.78+bob)*size,z,size,size,size,angle);
-    poseShield(i,x,(1.03+bob)*size,z,angle,size);
-    for(let k=0;k<2;k++){
-      posePart(unitLeg,i*2+k,x,(.34+bob)*size,z+(k?-.12:.12)*size,size,size,size,angle,Math.sin(t*5.8+u.phase+k*Math.PI)*.4);
-      posePart(unitFoot,i*2+k,x+(k?-.12:.12)*Math.cos(angle)*size,.07*size,
-        z-(k?-.12:.12)*Math.sin(angle)*size,size,size,size,angle);
-      posePart(unitArm,i*2+k,x+Math.cos(angle)*(k?-.28:.28)*size,(1+bob)*size,
-        z-Math.sin(angle)*(k?-.28:.28)*size,size,size,size,angle,Math.sin(t*5.8+u.phase+k*Math.PI)*.3);
-    }
+    poseSoldier(i,x,0,z,angle,size,bob,Math.sin(t*5.8+u.phase)*.4,Math.sin(t*5.8+u.phase)*.3);
   });
   unitParts.forEach(p=>p.instanceMatrix.needsUpdate=true);
 }
@@ -1238,6 +1659,11 @@ function rally(){
   sound.event('chapter');updatePower();
 }
 let victoryUntil=0,flagChangeStart=0;
+function showWarCry(text){
+  const cry=el('warCry');
+  el('warCryText').textContent=text;
+  cry.classList.remove('play');void cry.offsetWidth;cry.classList.add('play');
+}
 function secureFort(){
   securedForts.add(chapter);
   flagChangeStart=performance.now();
@@ -1246,6 +1672,7 @@ function secureFort(){
   el('cardTitle').textContent=chapters[chapter].name;
   el('cardSubtitle').textContent='Maratha victory';
   card.classList.remove('play');void card.offsetWidth;card.classList.add('play');
+  showWarCry('Jai Bhavani');sound.event('victoryCry');
   victoryUntil=performance.now()+3600;
 }
 const fields=createFieldTimers(plots.length);
@@ -1435,10 +1862,11 @@ const offset=V(15,15,21),look=V(0,1,0);
 let lastHoof=0;
 let lastMapUpdate=0;
 function animate(){
+  requestAnimationFrame(animate);
   const elapsed=clock.getDelta(),dt=Math.min(elapsed,.05),t=clock.elapsedTime;
   if(settingsOpen){
     sound.tick(false,phase,chapter);
-    renderer.render(scene,camera);requestAnimationFrame(animate);return;
+    renderer.render(scene,camera);return;
   }
   wind.value=t;intro+=elapsed;
   if(['march','travel','trainingActive','restActive'].includes(phase)){
@@ -1456,7 +1884,7 @@ function animate(){
       const p=Math.min(1,activityTime/duration);
       player.copy(marchCurve.getPointAt(p));
       const dir=marchCurve.getTangentAt(p);heading=Math.atan2(dir.x,dir.z);
-      if(p===1){phase='battle';battleTime=0;lastRally=-4;sound.event('battle');ui()}
+      if(p===1){phase='battle';battleTime=0;lastRally=-4;sound.event('battle');sound.event('battleCry');showWarCry('Har Har Mahadev');ui()}
     }else if(activityTime>=duration){
       if(phase==='trainingActive'){mavalaPower=Math.min(100,mavalaPower+10);phase='shop';sound.event('complete')}
       else{mavalaPower=Math.min(100,mavalaPower+5);phase='depart';sound.event('chapter')}
@@ -1523,13 +1951,16 @@ function animate(){
   const walking=moving||phase==='travel'||phase==='march';
   const stride=walking&&!moving?t*7.6:walk;
   hero.body.position.y=walking?Math.abs(Math.sin(stride))*.035:Math.sin(t*2)*.012;
-  hero.legs.forEach((leg,i)=>leg.rotation.x=walking?Math.sin(stride+i*Math.PI)*.42:0);
-  hero.arms.forEach((arm,i)=>arm.rotation.x=walking?Math.sin(stride+i*Math.PI)*.3:0);
-  if(phase==='trainingActive'){
+  if(!hero.customModel){
+    hero.legs.forEach((leg,i)=>leg.rotation.x=walking?Math.sin(stride+i*Math.PI)*.42:0);
+    hero.arms.forEach((arm,i)=>arm.rotation.x=walking?Math.sin(stride+i*Math.PI)*.3:0);
+  }
+  for(const m of mavalaMixers)m.update(dt);
+  if(phase==='trainingActive'&&!hero.customModel){
     hero.arms.forEach((arm,i)=>arm.rotation.x=Math.sin(t*2+i*Math.PI)*.7);
     hero.legs.forEach((leg,i)=>leg.rotation.x=Math.sin(t*2+i*Math.PI)*.16);
   }
-  hero.cape.rotation.z=Math.sin(t*3)*.025;
+  if(!hero.customModel)hero.cape.rotation.z=Math.sin(t*3)*.025;
   sun.position.set(player.x-35,60,player.z+24);
   sun.target.position.set(player.x,0,player.z);
   const s=current();
@@ -1678,7 +2109,6 @@ function animate(){
   el('prompt').textContent=target&&target.field?'E · Harvest +10':target?'E · '+(target.label||target.title||'Interact'):'E · Interact';
   el('prompt').hidden=!(target&&!open);
   renderer.render(scene,camera);
-  requestAnimationFrame(animate);
 }
 player.set(worlds[0].spawn[0],0,worlds[0].spawn[1]);
 cacheForts();buildFort(0);ui();chapterCard(0);

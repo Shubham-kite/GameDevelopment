@@ -1,11 +1,81 @@
 import {StoryMusic} from './music.mjs';
 // Original, locally synthesized ambience and interaction sounds.
+// Warm mastering, stereo reverb and crossfaded nature beds.
+const TAU=Math.PI*2;
+function makeReverb(c,seconds=2.6){
+  const len=Math.floor(c.sampleRate*seconds),buf=c.createBuffer(2,len,c.sampleRate);
+  const pre=Math.floor(c.sampleRate*.018);
+  for(let ch=0;ch<2;ch++){
+    const a=buf.getChannelData(ch),early=[.021,.037,.053,.071,.094,.123];
+    for(const [i,dt] of early.entries()){
+      const idx=Math.floor(dt*c.sampleRate)+ch*47;
+      if(idx<len)a[idx]+=(i%2?-.62:.68)/(1+i*.35);
+    }
+    let lp=0;
+    for(let i=pre;i<len;i++){
+      const t=(i-pre)/(len-pre),white=Math.random()*2-1;
+      const cut=Math.exp(-t*3.2);
+      lp+=(.06+.6*cut)*(white-lp);
+      a[i]=lp*Math.pow(1-t,2.7)*.58;
+    }
+  }
+  return buf;
+}
+function makePink(c,seconds,stereo=false){
+  const len=Math.floor(c.sampleRate*seconds);
+  const buf=c.createBuffer(stereo?2:1,len,c.sampleRate);
+  for(let ch=0;ch<(stereo?2:1);ch++){
+    const a=buf.getChannelData(ch);
+    let b0=0,b1=0,b2=0,b3=0,b4=0,b5=0,b6=0;
+    for(let i=0;i<len;i++){
+      const w=Math.random()*2-1;
+      b0=.99886*b0+w*.0555179;b1=.99332*b1+w*.0750759;
+      b2=.96900*b2+w*.1538520;b3=.86650*b3+w*.3104856;
+      b4=.55000*b4+w*.5329522;b5=-.7616*b5-w*.0168980;
+      const pink=(b0+b1+b2+b3+b4+b5+b6+w*.5362)*.11;b6=w*.115926;
+      const t=i/len,swell=.78+.16*Math.sin(TAU*t*(ch?2:1)+ch*1.3)
+        +.08*Math.sin(TAU*t*(ch?3:2)+.6);
+      a[i]=pink*swell;
+    }
+  }
+  return buf;
+}
+function makeBird(c){
+  const dur=.31,len=Math.floor(c.sampleRate*dur),buf=c.createBuffer(1,len,c.sampleRate);
+  const a=buf.getChannelData(0),TAU=Math.PI*2;
+  let ph=0;
+  for(let i=0;i<len;i++){
+    const t=i/c.sampleRate,e=Math.sin(Math.PI*Math.min(1,t/dur))**1.6;
+    const f=1750+620*Math.sin(TAU*7.5*t)+280*Math.sin(TAU*15*t);
+    ph+=TAU*f/c.sampleRate;
+    a[i]=Math.sin(ph)*e*.32+Math.sin(ph*2)*e*.06;
+  }
+  return buf;
+}
+
 export class Soundscape {
-  constructor(){this.ctx=null;this.enabled=false;this.lastStep=0;this.nextBird=0}
+  constructor(){
+    this.ctx=null;this.enabled=false;this.lastStep=0;this.nextBird=0;
+    this.lastPhase='hills';this.hiddenTimer=null;
+    document.addEventListener('visibilitychange',()=>{
+      if(!this.enabled)return;
+      const t=this.ctx.currentTime;
+      if(document.hidden){
+        this.master.gain.setTargetAtTime(.0001,t,.35);
+        clearInterval(this.hiddenTimer);
+        this.hiddenTimer=setInterval(()=>this.music?.tick(this.lastPhase,this.chapter||0),250);
+      }else{
+        clearInterval(this.hiddenTimer);this.hiddenTimer=null;
+        this.music?.tick(this.lastPhase,this.chapter||0);
+        this.master.gain.setTargetAtTime(.88,t,.5);
+      }
+    });
+  }
   async toggle(){
     if(this.enabled){
       this.enabled=false;this.music?.stop();
-      this.master.gain.setTargetAtTime(0,this.ctx.currentTime,.15);return false
+      clearInterval(this.hiddenTimer);this.hiddenTimer=null;
+      this.master.gain.setTargetAtTime(0,this.ctx.currentTime,.25);return false
     }
     const AudioContext=window.AudioContext||window.webkitAudioContext;
     if(!AudioContext)throw new Error('Web Audio is unavailable');
@@ -13,28 +83,50 @@ export class Soundscape {
       this.ctx=new AudioContext();
       const c=this.ctx;
       this.master=c.createGain();this.master.gain.value=0;this.master.connect(c.destination);
-      this.bus=c.createGain();this.bus.gain.value=.55;this.bus.connect(this.master);
-      this.reverb=c.createConvolver();
-      const impulse=c.createBuffer(2,c.sampleRate*1.6,c.sampleRate);
-      for(let ch=0;ch<2;ch++){
-        const a=impulse.getChannelData(ch);
-        for(let i=0;i<a.length;i++)a[i]=(Math.random()*2-1)*Math.pow(1-i/a.length,3);
+
+      // Shared warm mastering chain for music, ambience and effects.
+      this.mix=c.createGain();this.mix.gain.value=1;
+      const warmth=c.createBiquadFilter();warmth.type='lowshelf';
+      warmth.frequency.value=180;warmth.gain.value=2.8;
+      const air=c.createBiquadFilter();air.type='highshelf';
+      air.frequency.value=5800;air.gain.value=1.4;
+      const soft=c.createWaveShaper(),curve=new Float32Array(1024);
+      for(let i=0;i<1024;i++){
+        const x=i/511.5-1;curve[i]=Math.tanh(x*1.5)/Math.tanh(1.5);
       }
-      this.reverb.buffer=impulse;
-      const wet=c.createGain();wet.gain.value=.19;this.reverb.connect(wet);wet.connect(this.master);
-      this.noise=c.createBuffer(1,c.sampleRate*3,c.sampleRate);
-      const noise=this.noise.getChannelData(0);let last=0;
-      for(let i=0;i<noise.length;i++){last=(last+.025*(Math.random()*2-1))/1.025;noise[i]=last*3.4}
-      const wind=c.createBufferSource();wind.buffer=this.noise;wind.loop=true;
-      const filter=c.createBiquadFilter();filter.type='lowpass';filter.frequency.value=850;
-      this.windGain=c.createGain();this.windGain.gain.value=.35;
-      wind.connect(filter);filter.connect(this.windGain);this.windGain.connect(this.bus);wind.start();
-      const lfo=c.createOscillator(),depth=c.createGain();
-      lfo.frequency.value=.17;depth.gain.value=.1;lfo.connect(depth);depth.connect(this.windGain.gain);lfo.start();
-      this.music=new StoryMusic(c,this.master,this.reverb,this.noise);
+      soft.curve=curve;soft.oversample='2x';
+      this.mix.connect(warmth);warmth.connect(air);air.connect(soft);soft.connect(this.master);
+
+      this.reverb=c.createConvolver();this.reverb.buffer=makeReverb(c);
+      const reverbLP=c.createBiquadFilter();reverbLP.type='lowpass';
+      reverbLP.frequency.value=5200;
+      const wet=c.createGain();wet.gain.value=.26;
+      this.reverb.connect(reverbLP);reverbLP.connect(wet);wet.connect(this.mix);
+
+      this.bus=c.createGain();this.bus.gain.value=.62;this.bus.connect(this.mix);
+      this.noise=makePink(c,3);
+      this.birdBuf=makeBird(c);
+
+      // Seamless forest breeze bed with slow, decorrelated swells.
+      const bed=makePink(c,8,true),wind=c.createBufferSource();
+      wind.buffer=bed;wind.loop=true;
+      const wf=c.createBiquadFilter();wf.type='lowpass';wf.frequency.value=1100;
+      const wh=c.createBiquadFilter();wh.type='highpass';wh.frequency.value=110;
+      this.windGain=c.createGain();this.windGain.gain.value=.24;
+      wind.connect(wh);wh.connect(wf);wf.connect(this.windGain);
+      this.windGain.connect(this.bus);this.windGain.connect(this.reverb);wind.start();
+
+      // Distant low valley rumble that rises softly during battle.
+      const rumble=c.createBufferSource();rumble.buffer=bed;rumble.loop=true;
+      const rf=c.createBiquadFilter();rf.type='lowpass';rf.frequency.value=190;
+      this.rumbleGain=c.createGain();this.rumbleGain.gain.value=.0001;
+      rumble.connect(rf);rf.connect(this.rumbleGain);this.rumbleGain.connect(this.bus);
+      rumble.start();
+
+      this.music=new StoryMusic(c,this.mix,this.reverb,this.noise);
     }
     await this.ctx.resume();this.enabled=true;
-    this.master.gain.setTargetAtTime(.8,this.ctx.currentTime,.2);
+    this.master.gain.setTargetAtTime(.88,this.ctx.currentTime,.35);
     return true;
   }
   tone(freq,end,duration,volume,type='sine',pan=0,delay=0){
@@ -55,26 +147,44 @@ export class Soundscape {
     s.connect(f);f.connect(g);g.connect(this.bus);s.start(t,Math.random()*2);s.stop(t+.17);
     s.onended=()=>{s.disconnect();f.disconnect();g.disconnect()};
   }
+  bird(){
+    if(!this.enabled)return;
+    const c=this.ctx,t=c.currentTime,s=c.createBufferSource(),g=c.createGain(),p=c.createStereoPanner();
+    s.buffer=this.birdBuf;s.playbackRate.value=.85+Math.random()*.45;
+    p.pan.value=Math.random()*1.6-.8;
+    g.gain.value=.06+Math.random()*.04;
+    s.connect(g);g.connect(p);p.connect(this.bus);p.connect(this.reverb);
+    s.start(t);s.stop(t+.32);
+    s.onended=()=>{s.disconnect();g.disconnect();p.disconnect()};
+  }
   event(name){
-    if(name==='harvest'){this.rustle(.16);[440,587.33,739.99].forEach((n,i)=>this.tone(n,n,.65,.065,'sine',0,i*.09))}
-    if(name==='dialog')this.tone(329.63,329.63,.35,.045,'sine');
-    if(name==='chapter'){[293.66,440,587.33].forEach((n,i)=>this.tone(n,n,1.5,.065,'sine',0,i*.18))}
-    if(name==='battle')this.tone(95,48,.5,.16,'sine');
-    if(name==='complete'){this.tone(440,440,1.3,.07);this.tone(587.33,587.33,1.4,.06,'sine',.2,.2)}
-    if(name==='hoof'){this.tone(125,65,.12,.045);this.tone(105,55,.13,.035,'sine',0,.15)}
+    if(!this.enabled)return;
+    if(name==='harvest'){this.rustle(.16);[440,587.33,739.99].forEach((n,i)=>this.tone(n,n,.65,.055,'sine',0,i*.09))}
+    if(name==='dialog')this.tone(329.63,329.63,.35,.038,'sine');
+    if(name==='chapter'){[293.66,440,587.33].forEach((n,i)=>this.tone(n,n,1.5,.055,'sine',0,i*.18))}
+    if(name==='battle'){
+      this.tone(95,48,.5,.16,'sine');
+      this.music?.tasha({gain:this.bus,mode:'encounter'},this.ctx.currentTime+.02,.55,4);
+    }
+    if(name==='battleCry')this.music?.cry('harHarMahadev',this.chapter??0);
+    if(name==='victoryCry')this.music?.cry('jaiBhavani',this.chapter??0);
+    if(name==='complete'){this.tone(440,440,1.3,.06);this.tone(587.33,587.33,1.4,.05,'sine',.2,.2)}
+    if(name==='hoof'){this.rustle(.035);this.tone(120,65,.12,.04)}
   }
   tick(moving,phase,chapter=0){
+    this.chapter=chapter;this.lastPhase=phase;
     if(!this.enabled)return;
-    const t=this.ctx.currentTime;
+    const t=this.ctx.currentTime,peaceful=phase!=='battle';
     this.music.tick(phase,chapter);
-    this.windGain.gain.setTargetAtTime(phase==='battle'?.24:.36,t,1);
-    const stepInterval=(phase==='march'||phase==='travel') ? .54 : .43;
-    if(moving&&t-this.lastStep>stepInterval){this.rustle(.065);this.lastStep=t}
-    if(t>this.nextBird){
-      const p=Math.random()*1.6-.8;
-      this.tone(1500,2200,.13,.045,'sine',p);
-      this.tone(2050,1650,.16,.035,'sine',p,.17);
-      this.nextBird=t+3+Math.random()*6;
-    }
+    // Smooth ambience crossfade, like a positional nature bed.
+    this.windGain.gain.setTargetAtTime(peaceful?.26:.12,t,1.2);
+    this.rumbleGain.gain.setTargetAtTime(peaceful?.0001:.16,t,1.2);
+    const stepInterval=(phase==='march'||phase==='travel')?.54:.43;
+    if(moving&&t-this.lastStep>stepInterval){this.rustle(.06);this.lastStep=t}
+    if(peaceful&&t>this.nextBird){
+      this.bird();
+      if(Math.random()<.45)this.bird();
+      this.nextBird=t+2.5+Math.random()*6;
+    }else if(!peaceful&&t>this.nextBird)this.nextBird=t+3;
   }
 }
