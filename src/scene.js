@@ -660,10 +660,19 @@ function addVillageHuts(ch){
   const wood=0x6b4a30, dark=0x3d2c20, stone=0x8f8874;
   const wallCols=[0xd8b88f,0xc9a47a,0xdfc59a,0xd2b28a];
   const roofCols=[0xa65a3a,0x8f4f36,0xb06645,0x9a583f];
-  const mkMat=(color,opts={})=>new THREE.MeshStandardMaterial({color,roughness:opts.roughness??.9,metalness:.03,flatShading:opts.flatShading??true});
-  const boxG=(w,h,d)=>new THREE.BoxGeometry(w,h,d);
+  // Batch village geometry by shared material: one merged mesh per colour
+  // instead of hundreds of individual draw calls.
+  const batches=new Map(),pose=new THREE.Object3D();
+  const boxG=(w,h,d)=>{const g=cube.clone();g.scale(w,h,d);return g};
   const cylG=(rt,rb,h,seg)=>new THREE.CylinderGeometry(rt,rb,h,seg);
-  const add=(geo,mat,x,y,z,rx=0,ry=0,rz=0)=>{const m=new THREE.Mesh(geo,mat); m.position.set(x,y,z); m.rotation.set(rx,ry,rz); m.castShadow=true; m.receiveShadow=true; fort.add(m); return m;};
+  const add=(geo,material,x,y,z,rx=0,ry=0,rz=0)=>{
+    const g=geo.index?geo.toNonIndexed():geo;
+    if(g!==geo)geo.dispose();
+    pose.position.set(x,y,z);pose.rotation.set(rx,ry,rz);pose.scale.set(1,1,1);
+    pose.updateMatrix();g.applyMatrix4(pose.matrix);
+    if(!batches.has(material))batches.set(material,[]);
+    batches.get(material).push(g);
+  };
   let seed=1337+ch*97;
   const rnd=()=>{seed=(seed*1664525+1013904223)>>>0; return seed/4294967296;};
 
@@ -677,14 +686,14 @@ function addVillageHuts(ch){
     const rot=rotBase+(rnd()-.5)*0.8;
     const sc=scBase*(0.85+rnd()*0.35);
     const w=(2.6+rnd()*1.2)*sc, d=(2.1+rnd()*0.8)*sc, wh=(1.35+rnd()*0.35)*sc;
-    const wall=mkMat(wallCols[(rnd()*wallCols.length)|0]);
-    const roof=mkMat(roofCols[(rnd()*roofCols.length)|0]);
-    const woodM=mkMat(wood,{roughness:.95});
-    const stoneM=mkMat(stone,{roughness:1});
-    const darkM=mkMat(dark,{roughness:.95});
+    const wall=mat(wallCols[(rnd()*wallCols.length)|0]);
+    const roof=mat(roofCols[(rnd()*roofCols.length)|0]);
+    const woodM=mat(wood,{roughness:.95});
+    const stoneM=mat(stone,{roughness:1});
+    const darkM=mat(dark,{roughness:.95});
     // Embed into slope so huts don't float on uneven terrain.
     const y0=y-0.32;
-    add(cylG(1.5*sc,1.8*sc,.18,10),mkMat(0x9b865f,{roughness:1}),gx,y0+.09,gz,0,rot,0); // packed earth
+    add(cylG(1.5*sc,1.8*sc,.18,10),mat(0x9b865f,{roughness:1}),gx,y0+.09,gz,0,rot,0); // packed earth
     add(boxG(w+.35,.32,d+.35),stoneM,gx,y0+.16,gz,0,rot,0);
     add(boxG(w,wh,d),wall,gx,y0+.32+wh/2,gz,0,rot,0);
     const rh=0.9*sc, ov=0.34*sc, run=d/2+ov, slope=Math.hypot(run,rh), pitch=Math.atan2(rh,run);
@@ -692,15 +701,15 @@ function addVillageHuts(ch){
     const off=(lx,lz)=>[gx+lx*cos+lz*sin, gz-lx*sin+lz*cos];
     let [rx,rz]=off(0,run/2); add(boxG(w+.6,.1,slope),roof,rx,y0+.32+wh+rh/2,rz,pitch,rot,0);
     [rx,rz]=off(0,-run/2); add(boxG(w+.6,.1,slope),roof,rx,y0+.32+wh+rh/2,rz,-pitch,rot,0);
-    [rx,rz]=off(0,0); add(boxG(w+.65,.1,.14),mkMat(0x6f4030),rx,y0+.32+wh+rh,rz,0,rot,0);
+    [rx,rz]=off(0,0); add(boxG(w+.65,.1,.14),mat(0x6f4030),rx,y0+.32+wh+rh,rz,0,rot,0);
     [rx,rz]=off(0,d/2+.04); add(boxG(.68*sc,1.05*sc,.08),darkM,rx,y0+.32+.52*sc,rz,0,rot,0);
     [rx,rz]=off(0,d/2+.34); add(boxG(.95*sc,.12,.45*sc),stoneM,rx,y0+.1,rz,0,rot,0);
     for(const sx of [-1,1]){ [rx,rz]=off(sx*(w/2-.05), d/2-.05); add(boxG(.1,wh,.1),woodM,rx,y0+.32+wh/2,rz,0,rot,0); }
     [rx,rz]=off(0,d/2+.48); add(boxG(w*.72,.06,.75*sc),woodM,rx,y0+.32+wh*.72,rz,0,rot,0);
-    if(rnd()<0.55){ [rx,rz]=off(w/2+0.9,(rnd()-.5)*d*0.5); add(cylG(.08,.36,.78*sc,7),mkMat(0xc9ab5f,{roughness:1}),rx,y0+.4*sc,rz,0,rot,0); }
+    if(rnd()<0.55){ [rx,rz]=off(w/2+0.9,(rnd()-.5)*d*0.5); add(cylG(.08,.36,.78*sc,7),mat(0xc9ab5f,{roughness:1}),rx,y0+.4*sc,rz,0,rot,0); }
     if(rnd()<0.45){ [rx,rz]=off(-w/2-0.8,(rnd()-.5)*d); add(cylG(.04,.05,.85*sc,6),woodM,rx,y0+.42*sc,rz,0,rot,0); }
     // small hearth stone near some homes
-    if(rnd()<0.35){ [rx,rz]=off(-w/2-1.2,0.2); add(boxG(.5,.18,.5),mkMat(0x7a7068,{roughness:1}),rx,y0+.09,rz,0,rot,0); }
+    if(rnd()<0.35){ [rx,rz]=off(-w/2-1.2,0.2); add(boxG(.5,.18,.5),mat(0x7a7068,{roughness:1}),rx,y0+.09,rz,0,rot,0); }
     return {x:gx,z:gz,y:y0,rot,sc};
   };
 
@@ -727,17 +736,17 @@ function addVillageHuts(ch){
   // Villagers (simple standing civilians) near huts.
   for(const v of villagers){
     const y=terrainY(v.x+ox,v.z+oz)-0.06;
-    const body=mkMat([0xd97842,0x5f7a46,0xc86b3a,0x8a6a4a,0x6f7f8f,0xc59a6a][(rnd()*6)|0],{roughness:.95});
-    const skin=mkMat(0x8a5a3c,{roughness:.9});
-    const turban=mkMat([0xe08a3a,0xf0a040,0xd46d3b,0xe6d8b5,0xd98a52][(rnd()*5)|0],{roughness:.95});
-    const cloth=mkMat(0xe8dcc8,{roughness:1});
+    const body=mat([0xd97842,0x5f7a46,0xc86b3a,0x8a6a4a,0x6f7f8f,0xc59a6a][(rnd()*6)|0],{roughness:.95});
+    const skin=mat(0x8a5a3c,{roughness:.9});
+    const turban=mat([0xe08a3a,0xf0a040,0xd46d3b,0xe6d8b5,0xd98a52][(rnd()*5)|0],{roughness:.95});
+    const cloth=mat(0xe8dcc8,{roughness:1});
     add(boxG(.18*v.s,.45*v.s,.18*v.s),cloth,v.x-0.08*v.s,y+.225*v.s,v.z,0,v.rot,0);
     add(boxG(.18*v.s,.45*v.s,.18*v.s),cloth,v.x+0.08*v.s,y+.225*v.s,v.z,0,v.rot,0);
     add(boxG(.42*v.s,.55*v.s,.24*v.s),body,v.x,y+.45*v.s+.275*v.s,v.z,0,v.rot,0);
     add(boxG(.24*v.s,.26*v.s,.22*v.s),skin,v.x,y+1.02*v.s,v.z,0,v.rot,0);
     add(boxG(.28*v.s,.14*v.s,.26*v.s),turban,v.x,y+1.2*v.s,v.z,0,v.rot,0);
-    if(rnd()<0.35) add(boxG(.18*v.s,.18*v.s,.18*v.s),mkMat(0x7a5a3a,{roughness:1}),v.x+0.28*v.s,y+.55*v.s,v.z+0.05*v.s,0,v.rot,0);
-    if(rnd()<0.2) add(cylG(.03,.03,.7*v.s,5),mkMat(0x6b4a30,{roughness:.95}),v.x-0.24*v.s,y+.55*v.s,v.z,0.2,v.rot,0); // staff
+    if(rnd()<0.35) add(boxG(.18*v.s,.18*v.s,.18*v.s),mat(0x7a5a3a,{roughness:1}),v.x+0.28*v.s,y+.55*v.s,v.z+0.05*v.s,0,v.rot,0);
+    if(rnd()<0.2) add(cylG(.03,.03,.7*v.s,5),mat(0x6b4a30,{roughness:.95}),v.x-0.24*v.s,y+.55*v.s,v.z,0.2,v.rot,0); // staff
   }
 
   // Visual threat: hostile scouts lurking near villages (enemy will attack village).
@@ -747,18 +756,27 @@ function addVillageHuts(ch){
     if(nearPlateau(wx,wz)) continue;
     const y=terrainY(wx,wz)-0.06;
     const s=0.92;
-    const dark=mkMat(0x5a3a2a,{roughness:.95});
-    const skin=mkMat(0x7a5238,{roughness:.9});
-    const cloth=mkMat(0x6b5a48,{roughness:1});
-    const metal=mkMat(0x9a9a96,{roughness:.5,metalness:.35});
-    const woodM2=mkMat(0x6b4a30,{roughness:.95});
+    const dark=mat(0x5a3a2a,{roughness:.95});
+    const skin=mat(0x7a5238,{roughness:.9});
+    const cloth=mat(0x6b5a48,{roughness:1});
+    const metal=mat(0x9a9a96,{roughness:.5,metalness:.35});
+    const woodM2=mat(0x6b4a30,{roughness:.95});
     add(boxG(.18*s,.45*s,.18*s),cloth,gx-0.08*s,y+.225*s,gz,0,rot,0);
     add(boxG(.18*s,.45*s,.18*s),cloth,gx+0.08*s,y+.225*s,gz,0,rot,0);
     add(boxG(.42*s,.55*s,.24*s),dark,gx,y+.72*s,gz,0,rot,0);
     add(boxG(.24*s,.26*s,.22*s),skin,gx,y+1.02*s,gz,0,rot,0);
-    add(boxG(.28*s,.12*s,.26*s),mkMat(0x7a3f2f,{roughness:.95}),gx,y+1.19*s,gz,0,rot,0);
+    add(boxG(.28*s,.12*s,.26*s),mat(0x7a3f2f,{roughness:.95}),gx,y+1.19*s,gz,0,rot,0);
     add(cylG(.03,.03,1.7*s,6),woodM2,gx+0.24*s,y+.95*s,gz+0.05*s,0.12,rot,0);
     add(boxG(.06*s,.28*s,.02*s),metal,gx+0.24*s,y+1.82*s,gz+0.05*s,0.12,rot,0);
+  }
+
+  for(const [material,parts] of batches){
+    const merged=mergeGeometries(parts,false);
+    if(merged){
+      const m=new THREE.Mesh(merged,material);
+      m.castShadow=true;m.receiveShadow=true;fort.add(m);
+    }
+    parts.forEach(g=>g.dispose());
   }
 }
 

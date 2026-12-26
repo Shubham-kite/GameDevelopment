@@ -181,8 +181,8 @@ function renderPercussion(out,sr,opt){
     glide=1+(glide-1)*bend;
     let sum=0;
     for(let m=0;m<modes.length;m++){
-      const [ratio,amp,dec]=modes[m];
-      const w=TAU*modes[0][0]*ratio*glide/sr;
+      const [freq,amp,dec]=modes[m];
+      const w=TAU*freq*glide/sr;
       const dc=Math.cos(w),ds=Math.sin(w),q=state[m];
       const nc=q.c*dc-q.s*ds,ns=q.c*ds+q.s*dc;
       q.c=nc;q.s=ns;
@@ -211,9 +211,10 @@ function anchorFor(type,note){
 class SampleBank{
   constructor(ctx){this.ctx=ctx;this.cache=new Map()}
   get(type,note=72,vowel='a'){
-    const key=type==='chant'?`chant:${vowel}:${anchorFor('chant',note)}`:`${type}:${anchorFor(type,note)}`;
+    const anchor=anchorFor(type,note);
+    const key=type==='chant'?`chant:${vowel}:${anchor}`:`${type}:${anchor}`;
     let entry=this.cache.get(key);
-    if(!entry){entry=this.build(type,anchorFor(type,note),vowel);this.cache.set(key,entry)}
+    if(!entry){entry=this.build(type,anchor,vowel);this.cache.set(key,entry)}
     return entry;
   }
   build(type,anchor,vowel){
@@ -280,7 +281,7 @@ class SampleBank{
         noiseAmp:.8,noiseFreq:5600,noiseQ:1.4,decay:.09,click:.07,drive:1.2
       }));
     }
-    return {buffer,rate:type==='chant'?anchor/anchor:1};
+    return {buffer,anchor};
   }
   warm(){
     for(const [type,notes] of [['flute',[60,72,84]],['reed',[60,72,84]],['tutari',[60,72,84]],
@@ -323,7 +324,8 @@ export class StoryMusic {
     old.gain.gain.setValueAtTime(Math.max(.0001,old.gain.gain.value),t);
     old.gain.gain.setTargetAtTime(.0001,t,duration/3);
     this.fading.push(old);
-    setTimeout(()=>{
+    clearTimeout(old.timer);
+    old.timer=setTimeout(()=>{
       try{old.gain.disconnect()}catch{}
       this.fading=this.fading.filter(l=>l!==old);
     },(duration+1.5)*1000);
@@ -332,6 +334,17 @@ export class StoryMusic {
   stop() {
     if(this.layer)this.fadeOut(this.layer,.45);
     this.layer=null;
+  }
+
+  dispose(){
+    this.stop();
+    for(const old of this.fading){
+      clearTimeout(old.timer);
+      try{old.gain.disconnect()}catch{}
+    }
+    this.fading=[];
+    this.samples.cache.clear();
+    try{this.output.disconnect()}catch{}
   }
 
   select(mode,chapter) {
@@ -358,7 +371,8 @@ export class StoryMusic {
   // Play one pre-rendered sample with a clean, click-free gate.
   voice(layer,type,n,t,hold,volume,pan=0,rateMul=1,vowel='a'){
     const c=this.ctx,s=this.samples.get(type,n,vowel);
-    const rate=s.rate*rateMul*(1+(Math.sin(n*12.9898+t*7.13)*.5)*.0025);
+    const pitchRatio=Math.pow(2,(n-s.anchor)/12);
+    const rate=pitchRatio*rateMul*(1+Math.sin(n*12.9898+t*7.13)*.00125);
     const dur=s.buffer.duration/rate;
     const gate=Math.min(dur,Math.max(.04,hold));
     const src=c.createBufferSource();

@@ -56,18 +56,22 @@ function makeBird(c){
 export class Soundscape {
   constructor(){
     this.ctx=null;this.enabled=false;this.lastStep=0;this.nextBird=0;
-    this.lastPhase='hills';this.hiddenTimer=null;
+    this.lastPhase='hills';this.hiddenTimer=null;this.suspendTimer=null;
     document.addEventListener('visibilitychange',()=>{
       if(!this.enabled)return;
-      const t=this.ctx.currentTime;
+      clearTimeout(this.suspendTimer);
       if(document.hidden){
-        this.master.gain.setTargetAtTime(.0001,t,.35);
-        clearInterval(this.hiddenTimer);
-        this.hiddenTimer=setInterval(()=>this.music?.tick(this.lastPhase,this.chapter||0),250);
-      }else{
+        this.master.gain.setTargetAtTime(.0001,this.ctx.currentTime,.2);
         clearInterval(this.hiddenTimer);this.hiddenTimer=null;
-        this.music?.tick(this.lastPhase,this.chapter||0);
-        this.master.gain.setTargetAtTime(.88,t,.5);
+        this.suspendTimer=setTimeout(()=>{
+          if(this.enabled&&document.hidden)this.ctx?.suspend();
+        },400);
+      }else{
+        this.ctx.resume().then(()=>{
+          if(!this.enabled)return;
+          this.music?.tick(this.lastPhase,this.chapter||0);
+          this.master.gain.setTargetAtTime(.88,this.ctx.currentTime,.35);
+        }).catch(()=>{});
       }
     });
   }
@@ -75,7 +79,10 @@ export class Soundscape {
     if(this.enabled){
       this.enabled=false;this.music?.stop();
       clearInterval(this.hiddenTimer);this.hiddenTimer=null;
-      this.master.gain.setTargetAtTime(0,this.ctx.currentTime,.25);return false
+      clearTimeout(this.suspendTimer);
+      this.master.gain.setTargetAtTime(0,this.ctx.currentTime,.18);
+      this.suspendTimer=setTimeout(()=>{if(!this.enabled)this.ctx?.suspend()},300);
+      return false
     }
     const AudioContext=window.AudioContext||window.webkitAudioContext;
     if(!AudioContext)throw new Error('Web Audio is unavailable');
