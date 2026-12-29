@@ -198,6 +198,7 @@ export class Soundscape {
       this.tone(1180,900,.05,.04,'triangle');
     }
     if(name==='spotted'){this.tone(520,210,.3,.09,'sawtooth')}
+    if(name==='clash'){this.tone(920,320,.09,.11,'square');this.tone(2380,1900,.06,.06,'sine',.15);this.rustle(.07)}
     if(name==='slip'){this.rustle(.12);this.tone(440,660,.22,.05,'sine')}
   }
   tick(moving,phase,chapter=0){

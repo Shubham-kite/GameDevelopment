@@ -1890,7 +1890,8 @@ function startRaid(){
   const count=[3,4,5][chapter],duration=13.5,raiders=[];
   for(let i=0;i<count;i++){
     const off=(i%3-1)*1.7,sx=vx+dx*(12.5+i*1.3)-dz*off,sz=vz+dz*(12.5+i*1.3)+dx*off;
-    raiders.push({sx,sz,tx:vx-dz*off,tz:vz+dx*off,x:sx,z:sz,cleared:false});
+    raiders.push({sx,sz,tx:vx-dz*off,tz:vz+dx*off,x:sx,z:sz,cleared:false,
+      hp:[2,3,4][chapter],stagger:0,kbx:0,kbz:0});
   }
   raidState={time:0,duration,raiders,count,cleared:0,alarmed:false,alarmTime:0,
     beats:0,lastBeat:-9,village:[vx,vz],dir:[dx,dz]};
@@ -1903,7 +1904,7 @@ function startRaid(){
   raidSmoke.visible=true;
   raidBeacon.position.set(vx,terrainY(vx,vz)+3.6,vz);
   raidBeacon.visible=true;
-  el('raidHint').textContent='Beat the alarm drum twice at camp, or drive off the raiders with E.';
+  el('raidHint').textContent='Beat the alarm drum twice at camp, or fight raiders face-to-face (E / J / click).';
   el('raidPanel').hidden=false;
   showWarCry('Village under attack!');
   sound.event('raid');sound.event('alarm');
@@ -1935,6 +1936,11 @@ function updateRaid(dt,t){
       raider.x=raider.tx+r.dir[0]*flee*16;
       raider.z=raider.tz+r.dir[1]*flee*16;
       actor.root.rotation.y=Math.atan2(r.dir[0],r.dir[1]);
+    }else if(raider.stagger>0){
+      // Reeling from a hero hit: hold position, face the hero, wobble
+      raider.stagger-=dt;
+      actor.root.rotation.y=Math.atan2(player.x-raider.x,player.z-raider.z);
+      actor.root.rotation.z=Math.sin(t*13+i*2)*.28;
     }else{
       const p=Math.min(1,r.time/dur);
       raider.x=THREE.MathUtils.lerp(raider.sx,raider.tx,p);
@@ -1942,6 +1948,9 @@ function updateRaid(dt,t){
       actor.root.rotation.y=Math.atan2(raider.tx-raider.sx,raider.tz-raider.sz);
       if(p>=1)impact=true;
     }
+    // Knockback from hero strikes decays quickly
+    raider.x+=(raider.kbx||0);raider.z+=(raider.kbz||0);
+    raider.kbx=(raider.kbx||0)*.82;raider.kbz=(raider.kbz||0)*.82;
     const y=terrainY(raider.x,raider.z)-0.08;
     actor.root.position.set(raider.x,y,raider.z);
     actor.root.visible=true;
@@ -1982,6 +1991,29 @@ function raiseAlarmBeat(){
     sound.event('alarm');showWarCry('Har Har Mahadev');
     el('raidHint').textContent='The Mavalas are coming! Drive off any raider you meet with E.';
   }
+}
+let heroAttackUntil=0,heroStrikeCd=0;
+// Hero melee strike: face the raider, lunge, clang, knockback + stagger.
+// Raiders survive a few hits before being driven off for good.
+function heroFight(i){
+  if(performance.now()<heroStrikeCd)return;
+  const r=raidState?.raiders[i];
+  if(!r||r.cleared)return;
+  heroStrikeCd=performance.now()+380;
+  heroAttackUntil=heroStrikeCd;
+  heading=Math.atan2(r.x-player.x,r.z-player.z);
+  r.hp--;
+  const dx=r.x-player.x,dz=r.z-player.z,L=Math.hypot(dx,dz)||1;
+  r.kbx=(dx/L)*1.1;r.kbz=(dz/L)*1.1;
+  r.stagger=Math.max(r.stagger||0,.45);
+  spawnClash((player.x+r.x)/2,(player.z+r.z)/2);
+  sound.event('clash');
+  if(r.hp<=0)driveOffRaider(i);
+}
+function tryHeroAttack(){
+  if(phase!=='raid'||open)return;
+  const t=nearestRaider(3.4);
+  if(t){heroFight(t.raider);ui()}
 }
 function driveOffRaider(i){
   if(phase!=='raid'||!raidState)return;
@@ -2270,14 +2302,19 @@ function nearbyField(){
   });
   return best;
 }
+function nearestRaider(maxDist=3.2){
+  if(!raidState)return null;
+  let best=null,dist=maxDist;
+  raidState.raiders.forEach((r,i)=>{
+    if(r.cleared)return;
+    const d=Math.hypot(player.x-r.x,player.z-r.z);
+    if(d<dist){dist=d;best={x:r.x,z:r.z,label:'Fight raider',raider:i}}
+  });
+  return best;
+}
 function interactionTarget(){
   if(phase==='raid'&&raidState&&!open){
-    let best=null,dist=3.2;
-    raidState.raiders.forEach((r,i)=>{
-      if(r.cleared)return;
-      const d=Math.hypot(player.x-r.x,player.z-r.z);
-      if(d<dist){dist=d;best={x:r.x,z:r.z,label:'Drive off raider',raider:i}}
-    });
+    const best=nearestRaider();
     if(best)return best;
   }
   const s=current();
@@ -2349,7 +2386,7 @@ function interact(){
   if(open)return;
   const s=interactionTarget();
   if(!s)return;
-  if(s.raider!==undefined){driveOffRaider(s.raider);ui();return}
+  if(s.raider!==undefined){heroFight(s.raider);ui();return}
   if(s.alarm){raiseAlarmBeat();return}
   if(s.field){
     if(!fields.harvest(s.index))return;
@@ -2422,6 +2459,7 @@ addEventListener('keydown',e=>{
   }
   if(open){if(!e.repeat&&['e',' ','enter'].includes(k))next();return}
   if(k==='r'&&!e.repeat){rally();return}
+  if(k==='j'&&!e.repeat){tryHeroAttack();return}
   if(['w','a','s','d'].includes(k)){if(viewingFort)setFortView(false);victoryUntil=0;keys.add(k);intro=8}
   if(!e.repeat&&['e',' '].includes(k)){if(viewingFort)setFortView(false);intro=8;interact()}
 });
@@ -2429,6 +2467,7 @@ addEventListener('keyup',e=>keys.delete(keyMap[e.key]||e.key.toLowerCase()));
 addEventListener('blur',()=>keys.clear());
 el('next').onclick=next;el('interact').onclick=interact;
 el('rally').onclick=rally;
+renderer.domElement.addEventListener('pointerdown',()=>{if(phase==='raid'&&!open)tryHeroAttack()});
 el('shopDone').onclick=closeShop;
 el('hubBack').onclick=renderHubMenu;
 el('hubStrike').onclick=hubStrike;
@@ -2575,6 +2614,13 @@ function animate(){
   if(!hero.customModel){
     hero.legs.forEach((leg,i)=>leg.rotation.x=walking?Math.sin(stride+i*Math.PI)*.42:0);
     hero.arms.forEach((arm,i)=>arm.rotation.x=walking?Math.sin(stride+i*Math.PI)*.3:0);
+  }
+  if(performance.now()<heroAttackUntil){
+    // Strike: right arm chops overhead while the body lunges toward the target
+    const p=1-(heroAttackUntil-performance.now())/380,swing=Math.sin(p*Math.PI);
+    if(!hero.customModel&&hero.arms[1])hero.arms[1].rotation.x=-.4-swing*1.9;
+    hero.root.position.x+=Math.sin(heading)*swing*.35;
+    hero.root.position.z+=Math.cos(heading)*swing*.35;
   }
   for(const m of mavalaMixers)m.update(dt);
   if(phase==='trainingActive'&&!hero.customModel){
