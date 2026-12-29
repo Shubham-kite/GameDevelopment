@@ -113,6 +113,9 @@ function campPoint(ch,dx=0,dz=0){
   const w=worlds[ch],c=Math.cos(w.turn),s=Math.sin(w.turn);
   return [w.camp[0]+dx*c-dz*s,w.camp[1]+dx*s+dz*c];
 }
+// Village threatened by raiders and the camp's alarm drum in each chapter.
+const villageTargets=[[-26,34],[46,28],[-20,-68]];
+const alarmPosts=[0,1,2].map(ch=>campPoint(ch,3.5,-2.5));
 const mats = new Map();
 function mat(color, opts={}){
   const key=color+JSON.stringify(opts);
@@ -124,6 +127,24 @@ function mesh(parent,geo,color,x,y,z,opts={}){
   m.castShadow=true;m.receiveShadow=true;parent.add(m);return m;
 }
 const cube=new THREE.BoxGeometry(1,1,1);
+
+// Collision-aware placement for villages and vegetation.
+// All coordinates are in scene space (where huts and trees actually render in
+// every chapter), so checks stay frame-independent.
+const occupiedAreas=[];
+function canPlace(x,z,radius,padding=2){
+  return occupiedAreas.every(area=>{
+    const distance=Math.hypot(x-area.x,z-area.z);
+    return distance>=radius+area.radius+padding;
+  });
+}
+function reserveArea(x,z,radius,kind='misc'){
+  occupiedAreas.push({x,z,radius,kind});
+}
+function clearAreas(kind){
+  for(let i=occupiedAreas.length-1;i>=0;i--)
+    if(occupiedAreas[i].kind===kind)occupiedAreas.splice(i,1);
+}
 function block(p,x,y,z,w,h,d,c){
   const m=mesh(p,cube,c,x,y+h/2,z);m.scale.set(w,h,d);return m;
 }
@@ -151,7 +172,7 @@ scene.add(sky);
 scene.add(new THREE.HemisphereLight(0xffe4c2,0x8196a4,1.35));
 const sun=new THREE.DirectionalLight(0xffe0ad,2.6);
 sun.position.set(-35,60,24);sun.castShadow=true;
-sun.shadow.mapSize.set(1024,1024);
+sun.shadow.mapSize.set(compactUI.matches?512:1024,compactUI.matches?512:1024);
 Object.assign(sun.shadow.camera,{left:-55,right:55,top:55,bottom:-55,near:1,far:180});
 sun.shadow.bias=-.0004;sun.shadow.normalBias=.05;scene.add(sun);
 scene.add(sun.target);
@@ -521,6 +542,12 @@ function planningCamp(ch){
   for(const dx of [-.8,.8])for(const dz of [-.5,.5])block(fort,x+dx,.12,z+dz,.14,.7,.14,0x785335);
   block(fort,x,.82,z,2.2,.13,1.6,0x785335);
   block(fort,x,.95,z,1.7,.025,1.15,0xd2b77c);
+  // Alarm dhol beside the camp, used to call the Mavalas when raiders strike.
+  const [ax,az]=alarmPosts[ch];
+  block(fort,ax,0,az,1.1,.22,1.1,0x806b48);
+  const drum=cone(fort,ax,.4,az,.42,.46,.9,0x8b3a2a,10);
+  drum.rotation.z=Math.PI/2;
+  for(const sx of [-.34,.34])block(fort,ax+sx,.22,az,.1,.42,.1,0x6b4a30);
 }
 function buildFort(ch){
   setMapOrigin(ch);
@@ -586,7 +613,7 @@ function buildFort(ch){
     }
   }
   addWorldLandmarks(ch);
-  if(ch===0)for(let i=0;i<4;i++)house(-14+i*4.2,5);
+  if(ch===0)for(let i=0;i<4;i++)house(-15+i*5.4,5);
   if(ch===1)for(const [x,z] of [[-14,-18],[-19,-25],[-19,-31]])house(x,z);
   if(ch===2)for(const [x,z] of [[8,-21],[8,-27],[6,-35]])house(x,z);
   const site=sites[ch];
@@ -613,7 +640,16 @@ function buildFort(ch){
     const m=new THREE.Mesh(merged,material);m.castShadow=true;m.receiveShadow=true;fort.add(m);
     parts.forEach(g=>g.dispose());
   }
+  // Keep huts clear of the camp and fort structures. Drop last chapter's hut
+  // reservations first so revisiting a chapter reuses the same spots.
+  clearAreas('hut');clearAreas('camp');
+  const [cx,cz]=worlds[ch].camp;
+  reserveArea(cx,cz,9,'camp');
   addVillageHuts(ch);
+  // Static fort geometry is baked into merged meshes: freeze local matrices
+  // (flag meshes stay live for the capture animation).
+  const flagMeshes=new Set(flags.map(f=>f.mesh));
+  fort.traverse(o=>{if(o.isMesh&&!flagMeshes.has(o))o.matrixAutoUpdate=false});
   if(fortCache.length===3)showOtherForts(ch);
 }
 
@@ -646,16 +682,16 @@ function peripheralTrees(){
 function addVillageHuts(ch){
   const [ox,oz]=origins[ch];
   const clusters=[
-    {cx:-32,cz:30,count:6,spread:5.8,rot:0.2},
-    {cx:40,cz:24,count:5,spread:5.2,rot:-0.4},
-    {cx:-60,cz:-10,count:5,spread:6.4,rot:0.8},
-    {cx:76,cz:-58,count:5,spread:6.2,rot:-0.2},
-    {cx:-14,cz:-64,count:4,spread:5.0,rot:1.1},
-    {cx:-88,cz:36,count:4,spread:5.6,rot:0.5},
-    {cx:100,cz:18,count:4,spread:5.4,rot:-0.9},
-    {cx:22,cz:60,count:4,spread:5.0,rot:0.3},
-    {cx:-105,cz:-35,count:3,spread:5.0,rot:-0.6},
-    {cx:120,cz:-10,count:3,spread:5.0,rot:0.7},
+    {cx:-24,cz:36,count:6,spread:11,rot:0.2},
+    {cx:46,cz:28,count:5,spread:10,rot:-0.4},
+    {cx:-60,cz:-10,count:5,spread:12,rot:0.8},
+    {cx:76,cz:-58,count:5,spread:12,rot:-0.2},
+    {cx:-20,cz:-68,count:4,spread:9.5,rot:1.1},
+    {cx:-88,cz:36,count:4,spread:10.5,rot:0.5},
+    {cx:100,cz:18,count:4,spread:10,rot:-0.9},
+    {cx:22,cz:60,count:4,spread:9.5,rot:0.3},
+    {cx:-105,cz:-35,count:3,spread:9.5,rot:-0.6},
+    {cx:120,cz:-10,count:3,spread:9.5,rot:0.7},
   ];
   const wood=0x6b4a30, dark=0x3d2c20, stone=0x8f8874;
   const wallCols=[0xd8b88f,0xc9a47a,0xdfc59a,0xd2b28a];
@@ -686,6 +722,19 @@ function addVillageHuts(ch){
     const rot=rotBase+(rnd()-.5)*0.8;
     const sc=scBase*(0.85+rnd()*0.35);
     const w=(2.6+rnd()*1.2)*sc, d=(2.1+rnd()*0.8)*sc, wh=(1.35+rnd()*0.35)*sc;
+    // Corner radius of the full footprint (walls + roof overhang + porch),
+    // so rotated neighbouring huts can't interpenetrate.
+    const houseRadius=.5*Math.hypot(w+.7,d+1.5)+.4;
+    // Huts must fully clear other huts/camp, but only their trunks matter for
+    // trees: canopy overhanging a roof edge looks natural, a trunk through
+    // the walls does not. Full-canopy checks would reject every hut in
+    // forested areas.
+    const clearOfHut=occupiedAreas.every(area=>{
+      const r=area.kind==='tree'?area.radius*.45:area.radius;
+      const pad=area.kind==='tree'?1.2:2.5;
+      return Math.hypot(gx-area.x,gz-area.z)>=houseRadius+r+pad;
+    });
+    if(!clearOfHut)return null;
     const wall=mat(wallCols[(rnd()*wallCols.length)|0]);
     const roof=mat(roofCols[(rnd()*roofCols.length)|0]);
     const woodM=mat(wood,{roughness:.95});
@@ -710,25 +759,36 @@ function addVillageHuts(ch){
     if(rnd()<0.45){ [rx,rz]=off(-w/2-0.8,(rnd()-.5)*d); add(cylG(.04,.05,.85*sc,6),woodM,rx,y0+.42*sc,rz,0,rot,0); }
     // small hearth stone near some homes
     if(rnd()<0.35){ [rx,rz]=off(-w/2-1.2,0.2); add(boxG(.5,.18,.5),mat(0x7a7068,{roughness:1}),rx,y0+.09,rz,0,rot,0); }
+    reserveArea(gx,gz,houseRadius,'hut');
     return {x:gx,z:gz,y:y0,rot,sc};
   };
 
   const villagers=[];
   for(const cl of clusters){
+    // Golden-angle spiral gives even spacing; jittered retries dodge trees/camps.
     for(let i=0;i<cl.count;i++){
-      const a=rnd()*Math.PI*2, r=rnd()*cl.spread;
-      const h=placeHut(cl.cx+Math.cos(a)*r+(rnd()-.5)*1.2, cl.cz+Math.sin(a)*r+(rnd()-.5)*1.2, 1, cl.rot);
-      if(h && villagers.length < 42 && rnd() < 0.82){
+      const baseA=cl.rot+i*2.39996;
+      const baseR=cl.spread*(0.38+0.62*Math.sqrt(i/Math.max(1,cl.count-1)));
+      let h=null;
+      for(let attempt=0;attempt<40&&!h;attempt++){
+        const wide=attempt>=20;
+        const a=baseA+(rnd()-.5)*(wide?2.2:1.1), r=Math.max(2,baseR+(rnd()-.5)*(wide?7:3.2));
+        h=placeHut(cl.cx+Math.cos(a)*r, cl.cz+Math.sin(a)*r, 1, cl.rot);
+      }
+      if(!h)continue;
+      if(villagers.length < 42 && rnd() < 0.82){
         villagers.push({x:h.x + (rnd()-.5)*2.6, z:h.z + (rnd()-.5)*2.6, rot:rnd()*Math.PI*2, s:0.85+rnd()*0.12});
       }
-      if(h && villagers.length < 42 && rnd() < 0.35){
+      if(villagers.length < 42 && rnd() < 0.35){
         villagers.push({x:h.x + (rnd()-.5)*3.0, z:h.z + (rnd()-.5)*3.0, rot:rnd()*Math.PI*2, s:0.8+rnd()*0.1});
       }
     }
   }
   const jungle=[[-80,-38],[98,-72],[-98,12],[58,38],[-42,-78],[112,12],[-112,-58],[88,58],[-62,60],[48,-88],[-28,72],[122,-32],[-125,5],[70,78]];
   for(const [gx,gz] of jungle){
-    const h=placeHut(gx,gz,0.88,rnd()*Math.PI);
+    let h=null;
+    for(let attempt=0;attempt<12&&!h;attempt++)
+      h=placeHut(gx+(rnd()-.5)*5,gz+(rnd()-.5)*5,0.88,rnd()*Math.PI);
     if(h && villagers.length < 52 && rnd() < 0.85) villagers.push({x:h.x+(rnd()-.5)*2.2, z:h.z+(rnd()-.5)*2.2, rot:rnd()*Math.PI*2, s:0.82+rnd()*0.1});
     if(h && villagers.length < 52 && rnd() < 0.35) villagers.push({x:h.x+(rnd()-.5)*2.8, z:h.z+(rnd()-.5)*2.8, rot:rnd()*Math.PI*2, s:0.8+rnd()*0.1});
   }
@@ -837,7 +897,7 @@ function instances(geometry,material,transforms,cast=false){
     dummy.scale.set(...(t.s||[1,1,1]));dummy.updateMatrix();m.setMatrixAt(i,dummy.matrix);
     if(t.c!==undefined)m.setColorAt(i,new THREE.Color(t.c));
   });
-  m.castShadow=cast;m.receiveShadow=true;scene.add(m);return m;
+  m.castShadow=cast;m.receiveShadow=true;m.matrixAutoUpdate=false;scene.add(m);return m;
 }
 const trunks=[],leaves=[];
 function nearTravel(x,z){
@@ -856,6 +916,11 @@ for(let i=0;i<410;i++){
   if(Math.abs(x)>23||z< -43||z>39)continue;
   if(Math.abs(x)<20&&z> -43&&z<31)continue;
   const h=.7+rand()*.8,a=rand()*6.28;
+  // Reserve in scene coords (where these trees render in every chapter) so
+  // village huts keep clear of the canopy.
+  const treeR=1.7*h;
+  if(!canPlace(x,z,treeR,.8))continue;
+  reserveArea(x,z,treeR,'tree');
   trunks.push({x,y:0,z,a,s:[h,h,h]});
   for(let j=0;j<3;j++){
     const angle=a+j*2.1;
@@ -868,6 +933,9 @@ for(let i=0;i<700;i++){
   const x=(rand()-.5)*80,z=rand()*112-61;
   if(Math.abs(x)<23&&z> -43&&z<39||nearTravel(x,z))continue;
   const h=.85+rand()*1.1,a=rand()*6.28;
+  const treeR=1.7*h;
+  if(!canPlace(x,z,treeR,.8))continue;
+  reserveArea(x,z,treeR,'tree');
   trunks.push({x,y:0,z,a,s:[h,h,h]});
   for(let j=0;j<3;j++){
     const angle=a+j*2.1;
@@ -914,7 +982,7 @@ for(let i=0;i<7000;i++){
 // Spatial batches let Three.js cull distant grass on the expanded maps.
 const grassTiles=new Map();
 for(const tuft of tufts){
-  const key=Math.floor(tuft.x/30)+','+Math.floor(tuft.z/30);
+  const key=Math.floor(tuft.x/60)+','+Math.floor(tuft.z/60);
   if(!grassTiles.has(key))grassTiles.set(key,[]);
   grassTiles.get(key).push(tuft);
 }
@@ -930,6 +998,10 @@ for(let i=0;i<820;i++){
   const x=(rand()-.5)*470,z=(rand()-.5)*470,d=hillEdge(x,z);
   if(d<9||Math.hypot(x,z)>265||nearPlateau(x,z))continue;
   const y=terrainY(x,z),h=1+rand()*1.7,a=rand()*6.28,kind=rand();
+  // Reserve the canopy footprint (global coords) so huts keep clear of trees.
+  const treeR=1.6*h;
+  if(!canPlace(x,z,treeR,.8))continue;
+  reserveArea(x,z,treeR,'tree');
   if(kind<.56){
     hillTrunks.push({x,y:y+h*.9,z,a,s:[h*.55,h*1.8,h*.55]});
     for(let j=0;j<2;j++){
@@ -962,7 +1034,7 @@ const hillGrass=new Map();
 for(let i=0;i<2600;i++){
   const x=(rand()-.5)*440,z=(rand()-.5)*440;
   if(hillEdge(x,z)<5||Math.hypot(x,z)>225||nearPlateau(x,z))continue;
-  const key=Math.floor(x/36)+','+Math.floor(z/36);
+  const key=Math.floor(x/90)+','+Math.floor(z/90);
   if(!hillGrass.has(key))hillGrass.set(key,[]);
   const h=.45+rand()*.8;
   hillGrass.get(key).push({x,y:terrainY(x,z)+.01,z,a:rand()*6.28,s:[h,h,h],
@@ -988,7 +1060,7 @@ sharedTerrain=new THREE.Group();scene.add(sharedTerrain);
     if(origins.some(([ox,oz])=>Math.hypot(x-ox,z-oz+14)<37))continue;
     if(worlds.some((w,j)=>Math.hypot(x-origins[j][0]-w.camp[0],z-origins[j][1]-w.camp[1])<13))continue;
     if(roadSamples.some(p=>(p.x-x)**2+(p.z-z)**2<7))continue;
-    const key=Math.floor(x/36)+','+Math.floor(z/36);
+    const key=Math.floor(x/72)+','+Math.floor(z/72);
     if(!tiles.has(key))tiles.set(key,[]);
     tiles.get(key).push([x,z,.35+random()*.6,random()*6.28,Math.floor(random()*4)]);
   }
@@ -1094,15 +1166,29 @@ function cachedGeo(key,make){
   return geoCache.get(key);
 }
 const _sculptDummy=new THREE.Object3D();
+const sculptMats=new Map();
+function sculptMat(opts){
+  const key=JSON.stringify(opts);
+  if(!sculptMats.has(key))sculptMats.set(key,new THREE.MeshStandardMaterial({
+    vertexColors:true,roughness:opts.roughness??.85,metalness:opts.metalness??0,
+    flatShading:opts.flatShading??false}));
+  return sculptMats.get(key);
+}
 function sculptor(){
   const buckets=new Map();
   const add=(color,geo,x=0,y=0,z=0,rx=0,ry=0,rz=0,sx=1,sy=1,sz=1,opts=smooth)=>{
-    const key=color+'|'+JSON.stringify(opts);
+    // Bucket by material options only; colour is baked as a vertex attribute
+    // so a whole figure part becomes one draw call per option set.
+    const key=JSON.stringify(opts);
     const g=geo.clone();
     _sculptDummy.position.set(x,y,z);_sculptDummy.rotation.set(rx,ry,rz);
     _sculptDummy.scale.set(sx,sy,sz);_sculptDummy.updateMatrix();
     g.applyMatrix4(_sculptDummy.matrix);
-    if(!buckets.has(key))buckets.set(key,{color,opts,geos:[]});
+    const c=new THREE.Color(color),n=g.attributes.position.count;
+    const cols=new Float32Array(n*3);
+    for(let i=0;i<n;i++){cols[i*3]=c.r;cols[i*3+1]=c.g;cols[i*3+2]=c.b}
+    g.setAttribute('color',new THREE.BufferAttribute(cols,3));
+    if(!buckets.has(key))buckets.set(key,{opts,geos:[]});
     buckets.get(key).geos.push(g);
   };
   const lathe=(color,points,seg,x,y,z,rx=0,ry=0,rz=0,sx=1,sy=1,sz=1,opts=smooth)=>
@@ -1116,10 +1202,10 @@ function sculptor(){
   const cyl=(color,r1,r2,h,seg,x,y,z,rx=0,ry=0,rz=0,sx=1,sy=1,sz=1,opts=smooth)=>
     add(color,new THREE.CylinderGeometry(r1,r2,h,seg),x,y,z,rx,ry,rz,sx,sy,sz,opts);
   const flush=parent=>{
-    for(const {color,opts,geos} of buckets.values()){
+    for(const {opts,geos} of buckets.values()){
       const merged=geos.length===1?geos[0]:mergeGeometries(geos,false);
       if(!merged)continue;
-      const m=new THREE.Mesh(merged,mat(color,opts));
+      const m=new THREE.Mesh(merged,sculptMat(opts));
       m.castShadow=true;m.receiveShadow=true;parent.add(m);
       if(geos.length>1)geos.forEach(g=>g.dispose());
     }
@@ -1338,6 +1424,29 @@ function animateEncounterRiders(t,active){
 const roamers=Array.from({length:5},()=>character(false,false));
 const trainees=Array.from({length:3},()=>character(false,true));
 const campers=Array.from({length:3},()=>character(false,false));
+// Hostile raiders used only in the village defense event.
+const raiderTipGeo=new THREE.ConeGeometry(.07,.24,5);
+const raidActors=Array.from({length:5},()=>{
+  const root=new THREE.Group();scene.add(root);
+  const dark=mat(0x543027,{roughness:.95}),skin=mat(0x8a5a3c,{roughness:.9}),
+    cloth=mat(0x6d5b46,{roughness:1}),cap=mat(0x8f3228,{roughness:.95}),
+    steel=mat(0xb9c0c4,{roughness:.45,metalness:.4}),wood=mat(0x6b4a30,{roughness:.95});
+  const legs=[];
+  const torso=new THREE.Mesh(cube,dark);torso.scale.set(.48,.62,.28);torso.position.y=.85;
+  const head=new THREE.Mesh(cube,skin);head.scale.set(.26,.28,.24);head.position.y=1.3;
+  const turban=new THREE.Mesh(cube,cap);turban.scale.set(.32,.15,.3);turban.position.y=1.48;
+  const sash=new THREE.Mesh(cube,cloth);sash.scale.set(.5,.12,.3);sash.position.y=.64;
+  const spear=new THREE.Mesh(cube,wood);spear.scale.set(.05,1.75,.05);spear.position.set(.32,.95,.08);spear.rotation.z=.1;
+  const tip=new THREE.Mesh(raiderTipGeo,steel);tip.position.set(.41,1.87,.08);tip.rotation.z=.1;
+  root.add(torso,head,turban,sash,spear,tip);
+  for(const side of [-1,1]){
+    const leg=new THREE.Mesh(cube,cloth);leg.scale.set(.18,.55,.18);leg.position.set(side*.13,.28,0);
+    root.add(leg);legs.push(leg);
+  }
+  root.traverse(o=>{if(o.isMesh){o.castShadow=true;o.receiveShadow=true}});
+  root.visible=false;
+  return {root,legs};
+});
 // Drop-in CC BY Mavala GLB (assets/mavala.glb or embedded base64).
 // Falls back silently to the original procedural characters when absent.
 const mavalaMixers=[];
@@ -1405,11 +1514,20 @@ function animateCourtyard(t){
     }
   });
   campers.forEach((r,i)=>{
-    r.root.visible=['talk','harvest','ready'].includes(phase);
+    r.root.visible=['talk','raid','hub','ready'].includes(phase);
     const [x,z]=campPoint(chapter,-5+i*1.4,-1+i*1.2);
-    r.root.position.set(x,0,z);
-    r.root.rotation.y=.7+i*.5+worlds[chapter].turn;
-    r.arms.forEach((arm,j)=>arm.rotation.x=Math.sin(t*1.8+i+j)*.08);
+    if(phase==='raid'&&raidState?.alarmed){
+      const [vx,vz]=raidState.village,p=Math.min(1,(raidState.time-raidState.alarmTime)/2.6);
+      r.root.position.set(THREE.MathUtils.lerp(x,vx+(i-1)*1.5,p),0,
+        THREE.MathUtils.lerp(z,vz+(i-1)*1.5,p));
+      r.root.rotation.y=Math.atan2(vx-x,vz-z);
+      r.legs.forEach((leg,j)=>leg.rotation.x=Math.sin(t*9+i+j*Math.PI)*.45);
+    }else{
+      r.root.position.set(x,0,z);
+      r.root.rotation.y=.7+i*.5+worlds[chapter].turn;
+      r.arms.forEach((arm,j)=>arm.rotation.x=Math.sin(t*1.8+i+j)*.08);
+      r.legs.forEach(leg=>leg.rotation.x=0);
+    }
   });
 }
 const ring=new THREE.Mesh(new THREE.RingGeometry(.65,.76,40),new THREE.MeshBasicMaterial({color:0xffc65e,transparent:true,opacity:.85,side:THREE.DoubleSide}));
@@ -1583,13 +1701,13 @@ function animateDust(t,active){
 
 const chapters=[
   {name:'Torna',subtitle:'Chapter 1 · 1646 · The first promise',enemy:'Adilshahi',scenes:[
-    {x:-10,z:14,label:'Baji Pasalkar',speaker:'Baji Pasalkar',title:'A promise to the village',text:'The Maval hills are ready to support Swarajya. Yesaji Kank and the Mavalas are gathering. First let us bring in the harvest and keep the villages supplied.'},
+    {x:-10,z:14,label:'Baji Pasalkar',speaker:'Baji Pasalkar',title:'A promise to the village',text:'The Maval hills are ready to support Swarajya, but Adilshahi scouts have been seen near the hamlet. Sound the alarm drum at camp and drive off the raiders before they reach the homes.'},
     {x:0,z:-4,label:'Fort entrance',speaker:'Shivaji Maharaj',title:'The first threshold',text:'Torna became a foundation of Swarajya. Its people and stores are now our responsibility. Let the Mavalas see the work through.'}]},
   {name:'Rajgad',subtitle:'Chapter 2 · 1647 · A home for Swarajya',enemy:'Adilshahi',scenes:[
-    {x:-10,z:14,label:'Master builder',speaker:'Master builder',title:'A hill called Murumbdev',text:'Shivaji Maharaj plans a capital here. The Mavalas and builders need grain, tools and a place to rest while Rajgad takes shape.'},
+    {x:-10,z:14,label:'Master builder',speaker:'Master builder',title:'A hill called Murumbdev',text:'Shivaji Maharaj plans a capital here. Riders are probing the villages around Murumbdev — protect them first, then drill the Mavalas and scouts at camp.'},
     {x:0,z:-25,label:'Council courtyard',speaker:'Jijabai',title:'A capital takes shape',text:'Rajgad is becoming a seat of government. Appoint trusted stewards and let the villages bring their petitions.'}]},
   {name:'Sinhagad',subtitle:'Chapter 3 · 1670 · The return to Kondana',enemy:'Mughal',scenes:[
-    {x:-10,z:14,label:'Tanaji Malusare',speaker:'Tanaji Malusare',title:'Return to Kondana',text:'Kondana passed to the Mughals under the 1665 Treaty of Purandar. The Mavalas gather with Tanaji for the 1670 campaign. Bring in supplies for the journey.'},
+    {x:-10,z:14,label:'Tanaji Malusare',speaker:'Tanaji Malusare',title:'Return to Kondana',text:'Kondana passed to the Mughals under the 1665 Treaty of Purandar. Mughal patrols are threatening the villages. Defend the hamlet, then prepare the Mavalas for the ascent.'},
     {x:0,z:-4,label:'Fort entrance',speaker:'Shivaji Maharaj',title:'The cost of victory',text:'The Marathas regained Kondana in 1670. Tanaji Malusare lost his life in the battle. Remember him and the Mavalas who served with him.'}]}
 ];
 let chapter=0,step=0,open=false,finished=false,phase='talk',harvested=[],totalScore=0,pendingScore=0,battleTime=0,dialogKind='';
@@ -1655,6 +1773,8 @@ function arriveChapter(){
   camera.position.x+=ox-nx;camera.position.z+=oz-nz;
   chapter++;step=0;phase='talk';harvested=[];pendingScore=0;battleTime=0;victoryUntil=0;flagChangeStart=0;
   lastRally=-4;activityTime=0;bought.clear();resetFields();
+  completedActivities.clear();raidState=null;el('raidPanel').hidden=true;raidActors.forEach(a=>a.root.visible=false);
+  closeHub();el('shop').hidden=true;
   player.set(worlds[chapter].spawn[0],0,worlds[chapter].spawn[1]);
   buildFort(chapter);intro=8;heading=0;chapterCard(chapter);ui();
 }
@@ -1693,12 +1813,290 @@ function secureFort(){
   showWarCry('Jai Bhavani');sound.event('victoryCry');
   victoryUntil=performance.now()+3600;
 }
+
+// Village raid: raiders advance on a hamlet while the player sounds the alarm
+// dhol or drives them off directly. Success and failure change score & power.
+let raidState=null;
+function startRaid(){
+  const [vx,vz]=villageTargets[chapter],[cx,cz]=worlds[chapter].camp;
+  const len=Math.hypot(vx-cx,vz-cz)||1,dx=(vx-cx)/len,dz=(vz-cz)/len;
+  const count=[3,4,5][chapter],duration=13.5,raiders=[];
+  for(let i=0;i<count;i++){
+    const off=(i%3-1)*1.7,sx=vx+dx*(12.5+i*1.3)-dz*off,sz=vz+dz*(12.5+i*1.3)+dx*off;
+    raiders.push({sx,sz,tx:vx-dz*off,tz:vz+dx*off,x:sx,z:sz,cleared:false});
+  }
+  raidState={time:0,duration,raiders,count,cleared:0,alarmed:false,alarmTime:0,
+    beats:0,lastBeat:-9,village:[vx,vz],dir:[dx,dz]};
+  raidActors.forEach(a=>a.root.visible=false);
+  el('raidHint').textContent='Beat the alarm drum twice at camp, or drive off the raiders with E.';
+  el('raidPanel').hidden=false;
+  sound.event('raid');
+}
+function updateRaid(dt,t){
+  if(phase!=='raid'||!raidState)return;
+  const r=raidState;r.time+=dt;
+  const retreating=r.alarmed&&r.time>r.alarmTime+2.8;
+  let impact=false;
+  r.raiders.forEach((raider,i)=>{
+    const actor=raidActors[i];
+    if(raider.cleared){actor.root.visible=false;return}
+    const dur=r.duration*(.94+i*.05);
+    if(retreating){
+      const flee=Math.min(1,(r.time-r.alarmTime-2.8)/1.8);
+      raider.x=raider.tx+r.dir[0]*flee*16;
+      raider.z=raider.tz+r.dir[1]*flee*16;
+      actor.root.rotation.y=Math.atan2(r.dir[0],r.dir[1]);
+    }else{
+      const p=Math.min(1,r.time/dur);
+      raider.x=THREE.MathUtils.lerp(raider.sx,raider.tx,p);
+      raider.z=THREE.MathUtils.lerp(raider.sz,raider.tz,p);
+      actor.root.rotation.y=Math.atan2(raider.tx-raider.sx,raider.tz-raider.sz);
+      if(p>=1)impact=true;
+    }
+    const y=terrainY(raider.x+origins[chapter][0],raider.z+origins[chapter][1]);
+    actor.root.position.set(raider.x,y,raider.z);
+    actor.root.visible=true;
+    const stride=t*7+i;
+    actor.legs.forEach((leg,j)=>leg.rotation.x=Math.sin(stride+j*Math.PI)*.38);
+  });
+  if(retreating&&r.time>r.alarmTime+4.6){
+    endRaid(true,'The alarm rallied the Mavalas in time and the raiders fled back to the hills.');return;
+  }
+  if(impact){
+    endRaid(false,'The raiders reached the hamlet before help arrived. Stores were lost and the villagers were shaken.');return;
+  }
+  el('raidClock').textContent=Math.max(0,Math.ceil(r.duration-r.time))+'s to impact';
+  el('raidBar').style.width=((1-Math.min(1,r.time/r.duration))*100)+'%';
+  el('raidCount').textContent=r.alarmed
+    ?'Mavalas responding · drive off raiders with E ('+r.cleared+' / '+r.count+')'
+    :'Raiders '+r.count+' · '+(r.beats?'Beat the alarm drum again':'Beat the alarm drum twice at camp (E)');
+}
+function raiseAlarmBeat(){
+  if(phase!=='raid'||!raidState||raidState.alarmed)return;
+  const r=raidState;
+  sound.event('dhol');
+  if(r.beats===0||r.time-r.lastBeat>1.5){
+    r.beats=1;r.lastBeat=r.time;
+    el('raidHint').textContent='One beat struck — beat the dhol again!';
+  }else{
+    r.alarmed=true;r.alarmTime=r.time;
+    sound.event('alarm');showWarCry('Har Har Mahadev');
+    el('raidHint').textContent='The Mavalas are coming! Drive off any raider you meet with E.';
+  }
+}
+function driveOffRaider(i){
+  if(phase!=='raid'||!raidState)return;
+  const r=raidState.raiders[i];
+  if(!r||r.cleared)return;
+  r.cleared=true;raidState.cleared++;
+  raidActors[i].root.visible=false;
+  pendingScore+=10;mavalaPower=Math.min(100,mavalaPower+2);
+  sound.event('complete');
+  if(raidState.cleared===raidState.count)
+    endRaid(true,'You drove off every raider before they could reach the huts.');
+}
+function endRaid(success,text){
+  if(phase!=='raid')return;
+  raidActors.forEach(a=>a.root.visible=false);
+  el('raidPanel').hidden=true;
+  phase='raidEnd';
+  if(success){
+    pendingScore+=25;mavalaPower=Math.min(100,mavalaPower+6);
+    if(raidState?.alarmed)showWarCry('Har Har Mahadev');
+    sound.event('complete');
+  }else{
+    pendingScore-=20;mavalaPower=Math.max(20,mavalaPower-4);
+    sound.event('raid');
+  }
+  dialogKind='raidResult';
+  show({speaker:'Village headman',title:success?'The village is safe':'A village was struck',
+    text:text+' '+(chapters[chapter].enemy==='Mughal'?'Mughal':'Adilshahi')+' riders were sighted near the hamlet.'});
+  ui();
+}
+
+// Camp activity hub: three quick, distinct drills available at every camp.
+const hubActivities=[
+  {id:'dhol',name:'War drum · dhol',desc:'Strike on the beat · timing drill'},
+  {id:'archery',name:'Archery practice',desc:'Hit the bullseye · aiming drill'},
+  {id:'routes',name:'Scout the pass',desc:'Read the patrols · route planning'}
+];
+const routeNames=['Ridge trail','River bed','Forest shortcut'];
+const routePatrols=[[0,2,1],[2,0,1],[1,2,0]];
+const completedActivities=new Set();
+let hubOpen=false,hubGame=null;
+function updateHubSummary(){
+  el('hubStatus').textContent=completedActivities.size+' / '+hubActivities.length+' drills completed'+
+    (completedActivities.size===hubActivities.length?' · All drills mastered!':'');
+  const depart=el('hubDepart');
+  depart.disabled=completedActivities.size===0;
+  depart.textContent=completedActivities.size===hubActivities.length
+    ?'Begin the walk · bonus →':'Begin the walk →';
+}
+function openHub(){
+  hubOpen=true;open=true;keys.clear();
+  el('hub').hidden=false;renderHubMenu();
+}
+function closeHub(){
+  hubOpen=false;open=false;hubGame=null;
+  el('hub').hidden=true;el('hubGame').hidden=true;el('hubMenu').hidden=false;
+  el('hubStrike').hidden=false;el('hubStrike').disabled=false;
+}
+function renderHubMenu(){
+  hubGame=null;
+  el('hubMenu').hidden=false;el('hubGame').hidden=true;
+  el('hubEyebrow').textContent='CAMP ACTIVITY HUB · '+chapters[chapter].name.toUpperCase();
+  el('hubTitle').textContent='Prepare the Mavalas';
+  el('hubIntro').textContent='Choose drills before the march. Each one strengthens the Mavalas and adds to your Swarajya score.';
+  el('hubChoices').replaceChildren();
+  hubActivities.forEach(a=>{
+    const b=document.createElement('button');
+    const done=completedActivities.has(a.id);
+    b.innerHTML='<strong>'+a.name+(done?' · Completed':'')+'</strong><small>'+a.desc+'</small>';
+    b.disabled=done;b.onclick=()=>startHubGame(a.id);
+    el('hubChoices').append(b);
+  });
+  updateHubSummary();
+}
+function startHubGame(id){
+  el('hubMenu').hidden=true;el('hubGame').hidden=false;
+  el('hubBack').textContent='Back to camp';
+  el('hubStrike').hidden=false;el('hubStrike').disabled=false;
+  const stage=el('hubStage');stage.replaceChildren();
+  if(id==='dhol'){
+    const start=performance.now();
+    hubGame={id,action:'timing',start,beats:[0,1,2,3,4].map(i=>({t:start+1500+i*820,judged:null})),
+      score:0,hits:0,done:false};
+    el('hubGameTitle').textContent='War drum · dhol';
+    el('hubStrike').textContent='Strike · E';
+    el('hubGameHelp').textContent='Press E or Space as the golden cursor crosses a beat ring.';
+    const track=document.createElement('div');track.id='beatTrack';
+    const zone=document.createElement('div');zone.id='beatZone';
+    const cursor=document.createElement('div');cursor.id='beatCursor';
+    stage.append(track,zone,cursor);
+    hubGame.beats.forEach(b=>{
+      const dot=document.createElement('div');dot.className='beatNote';
+      dot.style.left=(((b.t-start+600)/5600)*100)+'%';
+      b.el=dot;stage.append(dot);
+    });
+  }else if(id==='archery'){
+    hubGame={id,action:'timing',start:performance.now(),shots:0,score:0,hits:0,done:false};
+    el('hubGameTitle').textContent='Archery practice';
+    el('hubStrike').textContent='Release · E';
+    el('hubGameHelp').textContent='Press E or Space when the sight reaches the bullseye.';
+    const target=document.createElement('div');target.id='archeryTarget';
+    target.innerHTML='<i></i><i></i>';
+    const aim=document.createElement('div');aim.id='aimDot';
+    stage.append(target,aim);
+  }else{
+    hubGame={id,action:'choice',done:false};
+    el('hubGameTitle').textContent='Scout the pass';
+    el('hubStrike').hidden=true;
+    el('hubGameHelp').textContent='Compare the patrol reports and choose the route with the fewest enemy patrols.';
+    const wrap=document.createElement('div');wrap.id='routeChoices';
+    routeNames.forEach((name,i)=>{
+      const b=document.createElement('button');
+      b.innerHTML='<strong>'+name+'</strong><small>Enemy patrols spotted: '+routePatrols[chapter][i]+
+        (routePatrols[chapter][i]===0?' · covered approach':'')+'</small>';
+      b.onclick=()=>hubChoice(i);
+      wrap.append(b);
+    });
+    stage.append(wrap);
+  }
+  el('hubGameScore').textContent='0 pts';
+}
+function updateHubGame(now){
+  if(!hubOpen||!hubGame||hubGame.action!=='timing'||hubGame.done)return;
+  if(hubGame.id==='dhol'){
+    const g=hubGame,p=Math.max(0,Math.min(1,(now-g.start+600)/5600));
+    el('beatCursor').style.left=(p*100)+'%';
+    g.beats.forEach(b=>{
+      if(b.judged)b.el.className='beatNote '+b.judged;
+      else b.el.style.transform='translateX(-50%) scale('+(Math.abs(now-b.t)<260?1.35:1)+')';
+    });
+    if(now>g.beats.at(-1).t+430)finishHubGame();
+  }else if(hubGame.id==='archery'){
+    const aim=Math.sin((now/1000)*2.3);
+    el('aimDot').style.top=((1-aim)*42+8)+'%';
+    hubGame.aim=aim;
+    if(hubGame.shots>=3&&now>hubGame.lastShot+420)finishHubGame();
+  }
+}
+function hubStrike(){
+  if(!hubOpen||!hubGame||hubGame.action!=='timing'||hubGame.done)return;
+  const now=performance.now();
+  if(hubGame.id==='dhol'){
+    const g=hubGame;
+    let best=null,d=Infinity;
+    for(const b of g.beats){
+      if(b.judged)continue;
+      const diff=Math.abs(now-b.t);
+      if(diff<d){d=diff;best=b}
+    }
+    sound.event('dhol');
+    if(!best||d>420){
+      el('hubGameHelp').textContent='Off beat — wait for the golden cursor to cross a ring.';
+      return;
+    }
+    const perfect=d<110,pts=perfect?12:7;
+    best.judged='hit';g.score+=pts;g.hits++;
+    el('hubGameHelp').textContent=(perfect?'Perfect beat!':'Close beat!')+' +'+pts+' pts ('+g.hits+' / 5)';
+    sound.event('complete');
+  }else{
+    const g=hubGame,aim=Math.sin((now/1000)*2.3),dist=Math.abs(aim);
+    const pts=dist<.13?15:dist<.32?10:dist<.58?5:0;
+    const mark=document.createElement('div');mark.className='arrowMark';
+    mark.style.top=((1-aim)*42+8)+'%';
+    el('hubStage').append(mark);
+    sound.event('bow');
+    g.shots++;g.lastShot=now;g.score+=pts;
+    if(pts){g.hits++;sound.event('complete')}
+    el('hubGameHelp').textContent=(pts===15?'Bullseye!':pts?'Hit!':'Missed the target.')+
+      (pts?' +'+pts+' pts':'')+' ('+g.shots+' / 3 arrows)';
+  }
+  el('hubGameScore').textContent=hubGame.score+' pts';
+  el('hubStrike').disabled=true;
+  setTimeout(()=>{if(hubOpen&&hubGame&&!hubGame.done)el('hubStrike').disabled=false},180);
+}
+function finishHubGame(){
+  if(!hubGame||hubGame.done)return;
+  hubGame.done=true;
+  const g=hubGame,need=g.id==='dhol'?3:2;
+  const bonus=g.hits>=need?10:0,total=g.score+bonus;
+  pendingScore+=total;
+  if(bonus)mavalaPower=Math.min(100,mavalaPower+3);
+  completedActivities.add(g.id);
+  el('hubStrike').disabled=true;el('hubStrike').hidden=true;
+  el('hubGameHelp').textContent=(g.id==='dhol'?'Dhol drill':'Archery drill')+
+    ' complete · '+total+' pts'+(bonus?' including +10 drill bonus':'')+'. Choose another drill or set out.';
+  el('hubGameScore').textContent='+'+total+' pts';
+  sound.event(bonus?'complete':'dialog');
+  updateHubSummary();ui();
+}
+function hubChoice(i){
+  if(!hubGame||hubGame.done)return;
+  hubGame.done=true;
+  const correct=i===chapter;
+  [...el('routeChoices').children].forEach((b,j)=>{
+    b.disabled=true;
+    if(j===chapter)b.classList.add('good');
+    else if(j===i)b.classList.add('bad');
+  });
+  pendingScore+=correct?20:5;
+  if(correct)mavalaPower=Math.min(100,mavalaPower+4);
+  completedActivities.add('routes');
+  el('hubGameScore').textContent=correct?'+20 pts':'+5 pts';
+  el('hubGameHelp').textContent=correct
+    ?routeNames[i]+' is clear of patrols. The Mavalas can move unseen. (+20 pts, +4 power)'
+    :'A patrol holds '+routeNames[i]+'. Choose '+routeNames[chapter]+' instead. (+5 pts)';
+  sound.event(correct?'complete':'dialog');
+  updateHubSummary();ui();
+}
 const fields=createFieldTimers(plots.length);
 let lastRegrowthSecond=-1;
 function resetFields(){fields.reset();lastRegrowthSecond=-1}
 function fieldRipe(i,now=Date.now()){return fields.ripe(i,now)}
 function nearbyField(){
-  if(!['harvest','ready','finish'].includes(phase)||open||finished)return null;
+  if(!['hub','ready','finish'].includes(phase)||open||finished)return null;
   let best=null,dist=3.5;
   plots.forEach((p,i)=>{
     const d=Math.hypot(player.x-p.x,player.z-p.z);
@@ -1707,6 +2105,15 @@ function nearbyField(){
   return best;
 }
 function interactionTarget(){
+  if(phase==='raid'&&raidState&&!open){
+    let best=null,dist=3.2;
+    raidState.raiders.forEach((r,i)=>{
+      if(r.cleared)return;
+      const d=Math.hypot(player.x-r.x,player.z-r.z);
+      if(d<dist){dist=d;best={x:r.x,z:r.z,label:'Drive off raider',raider:i}}
+    });
+    if(best)return best;
+  }
   const s=current();
   if(s&&Math.hypot(player.x-s.x,player.z-s.z)<3.5)return s;
   return nearbyField();
@@ -1718,7 +2125,7 @@ function updateRegrowth(now){
   const {ready,next}=fields.status(now);
   const remaining=next===null?0:Math.max(0,Math.ceil((next-now)/1000));
   const timer=next!==null?' · Next '+Math.floor(remaining/60)+':'+String(remaining%60).padStart(2,'0'):'';
-  el('regrowth').textContent='Fields ready '+ready+' / '+plots.length+timer;
+  el('regrowth').textContent='Optional fields '+ready+' / '+plots.length+timer;
 }
 const player=V(0,0,23), keys=new Set(), camTarget=V(0,0,0), desired=V(0,0,0);
 let intro=0,walk=0,heading=0,moving=false;
@@ -1727,16 +2134,13 @@ function current(){
     const [x,z]=worlds[chapter].camp;
     return {...chapters[chapter].scenes[0],x,z};
   }
-  if(phase==='harvest'){
-    let best=null,dist=Infinity;
-    plots.forEach((p,i)=>{
-      const d=Math.hypot(player.x-p.x,player.z-p.z);
-      if(!harvested.includes(i)&&d<dist){best={...p,label:'Harvest field '+(i+1),index:i,field:true};dist=d}
-    });
-    return best;
+  if(phase==='raid'||phase==='raidEnd'){
+    const [x,z]=alarmPosts[chapter];
+    return {x,z,label:'Sound the alarm drum',alarm:true};
   }
-  if(phase==='ready'){
-    const [x,z]=worlds[chapter].camp;return {x,z,label:'Base camp council'};
+  if(phase==='hub'||phase==='ready'){
+    const [x,z]=campPoint(chapter,-3,1);
+    return {x,z,label:'Camp activity hub',hub:true};
   }
   const site=sites[chapter];
   if(phase==='finish')return {...chapters[chapter].scenes[1],
@@ -1751,17 +2155,21 @@ function near(){return !!interactionTarget()}
 function ui(){
   const c=chapters[chapter],s=current();
   el('title').textContent=c.name;el('subtitle').textContent=c.subtitle;
-  const objectives={talk:'Speak with '+c.scenes[0].label+'.',harvest:'Harvest the three fields.',
-    ready:'Return to base camp to plan and begin the walk.',march:'The Mavalas are walking toward '+c.name+'.',
+  const objectives={talk:'Speak with '+c.scenes[0].label+'.',
+    raid:'Village under attack! Sound the alarm drum or drive off the raiders.',
+    raidEnd:'Speak with the village headman.',
+    hub:'Open the camp activity hub at the council table, then set out.',
+    ready:'Open the camp activity hub at the council table.',
+    march:'The Mavalas are walking toward '+c.name+'.',
     battle:'The groups are engaged. Watch the encounter.',
     finish:'Visit '+c.scenes[1].label+' to hear the outcome.',
     training:'Visit the training house.',trainingActive:'Mavalas are training.',
     shop:'Visit the fort supply shop.',rest:'Visit the fort quarters to rest.',restActive:'The Mavalas are resting.',
     depart:'Return to the gate to depart.',travel:'Travel to the next camp.'};
   el('objective').textContent=finished?'Campaign complete.':objectives[phase];
-  el('progress').textContent='Fort '+(chapter+1)+' / 3 · Harvest '+harvested.length+' / 3';
+  el('progress').textContent='Fort '+(chapter+1)+' / 3 · Drills '+completedActivities.size+' / 3';
   el('score').textContent=totalScore;
-  el('pending').textContent=pendingScore?'+'+pendingScore+' pending':'';
+  el('pending').textContent=pendingScore?(pendingScore>0?'+':'')+pendingScore+' pending':'';
   el('encounter').hidden=phase!=='battle';
   el('enemyName').textContent=c.enemy;
   updatePower();
@@ -1775,6 +2183,8 @@ function interact(){
   if(open)return;
   const s=interactionTarget();
   if(!s)return;
+  if(s.raider!==undefined){driveOffRaider(s.raider);ui();return}
+  if(s.alarm){raiseAlarmBeat();return}
   if(s.field){
     if(!fields.harvest(s.index))return;
     lastRegrowthSecond=-1;
@@ -1783,15 +2193,9 @@ function interact(){
     if(firstHarvest)harvested.push(s.index);
     mavalaPower=Math.min(100,mavalaPower+(firstHarvest?5:2));
     if(phase==='finish')totalScore+=10;else pendingScore+=10;
-    if(phase==='harvest'&&harvested.length===plots.length)phase='ready';
     ui();return;
   }
-  if(phase==='ready'){
-    dialogKind='council';
-    show({speaker:'Base camp council',title:'Journey to '+chapters[chapter].name,
-      text:'The Mavalas have gathered their supplies. At the council, Shivaji Maharaj confirms the destination and the party prepares to set out together.'});
-    el('next').textContent='Begin the walk →';return;
-  }
+  if(phase==='hub'||phase==='ready'){openHub();return}
   if(phase==='training'){
     trainingStart.copy(player);
     el('chapterCard').classList.remove('play');victoryUntil=0;
@@ -1807,18 +2211,18 @@ function next(){
   open=false;el('dialog').hidden=true;
   if(finished){restart();return}
   if(dialogKind==='council'){el('next').textContent='Continue →';beginMarch()}
-  else if(dialogKind==='talk'){phase='harvest';step=1}
-  else if(dialogKind==='finish'){
-    phase='training';
-  }
+  else if(dialogKind==='talk'){startRaid();phase='raid';step=1}
+  else if(dialogKind==='raidResult'){phase='hub'}
+  else if(dialogKind==='finish'){phase='training'}
   ui();
 }
 function restart(){
   if(viewingFort)setFortView(false);
   chapter=0;step=0;open=false;finished=false;intro=0;heading=0;keys.clear();
   phase='talk';harvested=[];totalScore=0;pendingScore=0;battleTime=0;victoryUntil=0;flagChangeStart=0;dialogKind='';securedForts.clear();resetFields();
+  completedActivities.clear();raidState=null;el('raidPanel').hidden=true;raidActors.forEach(a=>a.root.visible=false);
   mavalaPower=60;lastRally=-4;activityTime=0;coins=0;accessories=0;bought.clear();shopOpen=false;
-  el('shop').hidden=true;
+  closeHub();el('shop').hidden=true;
   player.set(worlds[0].spawn[0],0,worlds[0].spawn[1]);el('dialog').hidden=true;el('next').textContent='Continue →';
   buildFort(0);ui();chapterCard(0);
 }
@@ -1845,6 +2249,11 @@ addEventListener('keydown',e=>{
   }
   if(['w','a','s','d','e',' ','enter'].includes(k))e.preventDefault();
   if(shopOpen){if(!e.repeat&&['e',' ','enter'].includes(k)&&bought.size)closeShop();return}
+  if(hubOpen){
+    if(!e.repeat&&k==='escape'){if(hubGame)renderHubMenu();return}
+    if(!e.repeat&&['e',' ','enter'].includes(k)&&hubGame?.action==='timing'){hubStrike();return}
+    return;
+  }
   if(open){if(!e.repeat&&['e',' ','enter'].includes(k))next();return}
   if(k==='r'&&!e.repeat){rally();return}
   if(['w','a','s','d'].includes(k)){if(viewingFort)setFortView(false);victoryUntil=0;keys.add(k);intro=8}
@@ -1855,6 +2264,14 @@ addEventListener('blur',()=>keys.clear());
 el('next').onclick=next;el('interact').onclick=interact;
 el('rally').onclick=rally;
 el('shopDone').onclick=closeShop;
+el('hubBack').onclick=renderHubMenu;
+el('hubStrike').onclick=hubStrike;
+el('hubDepart').onclick=()=>{
+  if(!completedActivities.size)return;
+  const bonus=completedActivities.size===hubActivities.length;
+  if(bonus){pendingScore+=15;mavalaPower=Math.min(100,mavalaPower+4)}
+  closeHub();beginMarch();
+};
 document.querySelectorAll('[data-key]').forEach(b=>{
   b.addEventListener('pointerdown',e=>{e.preventDefault();b.setPointerCapture(e.pointerId);if(viewingFort)setFortView(false);victoryUntil=0;intro=8;keys.add(b.dataset.key)});
   for(const type of ['pointerup','pointercancel','lostpointercapture'])b.addEventListener(type,()=>keys.delete(b.dataset.key));
@@ -1879,14 +2296,32 @@ addEventListener('resize',resize);resize();
 const offset=V(15,15,21),look=V(0,1,0);
 let lastHoof=0;
 let lastMapUpdate=0;
+// Dynamic resolution scaling: hold a frame-rate target by trading pixel
+// density, stepping back up when the device has headroom.
+const maxPR=Math.min(devicePixelRatio||1,1.25);
+let dynPR=maxPR,drsAcc=0,drsFrames=0,drsClock=0;
+function updateResolution(elapsed,t){
+  if(elapsed<=0||elapsed>1)return;
+  drsAcc+=elapsed;drsFrames++;
+  if(t-drsClock<2||!drsFrames)return;
+  const avg=drsAcc/drsFrames;drdrsReset();
+  let next=dynPR;
+  if(avg>.021&&dynPR>.6)next=Math.max(.6,+(dynPR-.12).toFixed(2));
+  else if(avg<.0125&&dynPR<maxPR)next=Math.min(maxPR,+(dynPR+.06).toFixed(2));
+  if(next!==dynPR){dynPR=next;renderer.setPixelRatio(dynPR);resize()}
+  function drdrsReset(){drsAcc=0;drsFrames=0;drsClock=t}
+}
 function animate(){
   requestAnimationFrame(animate);
   const elapsed=clock.getDelta(),dt=Math.min(elapsed,.05),t=clock.elapsedTime;
+  updateResolution(elapsed,t);
   if(settingsOpen){
     sound.tick(false,phase,chapter);
     renderer.render(scene,camera);return;
   }
   wind.value=t;intro+=elapsed;
+  updateRaid(Math.min(elapsed,.25),t);
+  updateHubGame(performance.now());
   if(['march','travel','trainingActive','restActive'].includes(phase)){
     activityTime+=Math.min(elapsed,.25);
     const duration=phase==='travel'?TRAVEL_DURATION:phase==='march'?MARCH_DURATION:phase==='trainingActive'?8:5;
@@ -2124,7 +2559,7 @@ function animate(){
       objective?[objective.x+ox,objective.z+oz]:null);
     lastMapUpdate=t;
   }
-  el('prompt').textContent=target&&target.field?'E · Harvest +10':target?'E · '+(target.label||target.title||'Interact'):'E · Interact';
+  el('prompt').textContent=target&&target.field?'E · Optional harvest +10':target?'E · '+(target.label||target.title||'Interact'):'E · Interact';
   el('prompt').hidden=!(target&&!open);
   renderer.render(scene,camera);
 }

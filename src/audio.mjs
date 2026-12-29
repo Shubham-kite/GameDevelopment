@@ -177,6 +177,21 @@ export class Soundscape {
     if(name==='victoryCry')this.music?.cry('jaiBhavani',this.chapter??0);
     if(name==='complete'){this.tone(440,440,1.3,.06);this.tone(587.33,587.33,1.4,.05,'sine',.2,.2)}
     if(name==='hoof'){this.rustle(.035);this.tone(120,65,.12,.04)}
+    if(name==='dhol'){
+      const layer={gain:this.bus,mode:'encounter'},t=this.ctx.currentTime;
+      this.music?.dhol(layer,t,'ge',1.15);
+      this.music?.dhol(layer,t+.01,'na',.7);
+    }
+    if(name==='bow'){this.tone(620,190,.16,.07,'triangle');this.rustle(.05)}
+    if(name==='alarm'){
+      const layer={gain:this.bus,mode:'encounter'},t=this.ctx.currentTime;
+      this.tone(392,392,1.2,.09,'sine');this.tone(587.33,587.33,1.4,.07,'sine',.15,.1);
+      this.music?.tasha(layer,t,.8,2);
+    }
+    if(name==='raid'){
+      this.tone(105,58,.55,.13,'sine');
+      this.music?.dhol({gain:this.bus,mode:'encounter'},this.ctx.currentTime,'ge',1.2);
+    }
   }
   tick(moving,phase,chapter=0){
     this.chapter=chapter;this.lastPhase=phase;

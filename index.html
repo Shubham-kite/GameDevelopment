@@ -12,8 +12,13 @@
 <button id="settingsGear" aria-label="Settings" aria-haspopup="dialog" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 2h4l.6 2.5 2 .9 2.2-1.4 2.8 2.8-1.4 2.2.9 2L23 12v3l-2.5.6-.9 2 1.4 2.2-2.8 2.8-2.2-1.4-2 .9L13.4 24h-3l-.6-2.5-2-.9-2.2 1.4-2.8-2.8 1.4-2.2-.9-2L1 14.4v-3l2.5-.6.9-2L3 6.6l2.8-2.8 2.2 1.4 2-.9z" transform="translate(2 2) scale(.83)"/><circle cx="12" cy="12" r="3.4"/></svg></button>
 <aside><div class="eyebrow">CURRENT OBJECTIVE</div><p id="objective"></p><div id="progress"></div></aside>
 <section id="scoreboard"><div class="eyebrow">SWARAJYA SCORE</div><strong id="score">0</strong><span id="pending"></span><div id="regrowth" aria-live="off"></div></section>
-<section id="powerPanel"><div class="eyebrow">MAVALA POWER</div><strong id="power">60 / 100</strong><i><b id="powerBar"></b></i><small>Harvest to increase power</small></section>
+<section id="powerPanel"><div class="eyebrow">MAVALA POWER</div><strong id="power">60 / 100</strong><i><b id="powerBar"></b></i><small>Defend villages &amp; drill at camp</small></section>
 <section id="encounter" hidden><div class="eyebrow">SIMULATED ENCOUNTER · <span id="battleClock">0s</span></div><div class="morale"><span>Mavala resolve</span><i><b id="marathaBar"></b></i></div><div class="morale"><span id="enemyName">Adilshahi</span><i><b id="enemyBar"></b></i></div><button id="rally">Rally · R</button></section>
+<section id="raidPanel" hidden><div class="eyebrow">VILLAGE UNDER ATTACK · <span id="raidClock">0s</span></div><p id="raidHint">Beat the alarm drum twice, or drive off the raiders with E.</p><i><b id="raidBar"></b></i><small id="raidCount"></small></section>
+<section id="hub" hidden><div class="card"><div class="eyebrow" id="hubEyebrow">CAMP ACTIVITY HUB</div><h2 id="hubTitle">Prepare the Mavalas</h2><p id="hubIntro">Choose camp drills before the march. Every activity builds Mavala power and Swarajya score.</p>
+  <div id="hubMenu"><div id="hubChoices"></div><small id="hubStatus"></small><button id="hubDepart">Begin the walk →</button></div>
+  <div id="hubGame" hidden><div id="hubGameHead"><strong id="hubGameTitle"></strong><span id="hubGameScore"></span></div><div id="hubStage"></div><div id="hubGameHelp" aria-live="polite"></div><div id="hubActions"><button id="hubStrike">Strike · E</button><button id="hubBack">Back to camp</button></div></div>
+</div></section>
 <section id="shop" hidden><div class="card"><div class="eyebrow">FORT SUPPLY SHOP</div><h2>Prepare for the journey</h2><p id="wallet"></p><div id="items"></div><button id="shopDone">Continue to rest →</button></div></section>
 <footer><span>W A S D / Arrows · Move</span><span>E / Space · Interact</span></footer>
 <div id="prompt" hidden>E · Interact</div>
