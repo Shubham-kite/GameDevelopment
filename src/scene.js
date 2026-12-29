@@ -652,6 +652,7 @@ function buildFort(ch){
   for(let i=0;i<8;i++){
     const [sx,sz]=campPoint(ch,5.5+(i%4)*1.15,4.5+((i/4)|0)*1.5);
     const stone=mesh(fort,cube,0x8f8874,sx,terrainY(sx,sz),sz);
+    stone.name='foundation';
     stone.scale.set(.95,.5,1.15);stone.visible=false;
     foundationMeshes.push(stone);
   }
@@ -734,9 +735,13 @@ function addVillageHuts(ch){
     // coordinates, so sample terrainY at the hut's scene position — and at
     // its footprint corners, taking the lowest, so no corner floats on a slope.
     const cosR=Math.cos(rot),sinR=Math.sin(rot);
-    let groundY=Infinity;
-    for(const lx of [-w/2,0,w/2])for(const lz of [-d/2,0,d/2])
-      groundY=Math.min(groundY,terrainY(gx+lx*cosR+lz*sinR,gz-lx*sinR+lz*cosR));
+    let groundY=Infinity,groundMax=-Infinity;
+    for(const lx of [-w/2,0,w/2])for(const lz of [-d/2,0,d/2]){
+      const gy=terrainY(gx+lx*cosR+lz*sinR,gz-lx*sinR+lz*cosR);
+      groundY=Math.min(groundY,gy);groundMax=Math.max(groundMax,gy);
+    }
+    // Too steep: even a grounded hut looks like it's hovering from downhill.
+    if(groundMax-groundY>1.1)return null;
     const y=groundY;
     // Corner radius of the full footprint (walls + roof overhang + porch),
     // so rotated neighbouring huts can't interpenetrate.
@@ -759,7 +764,7 @@ function addVillageHuts(ch){
     // Embed into slope so huts don't float on uneven terrain.
     const y0=y-0.4;
     add(cylG(1.5*sc,1.8*sc,.18,10),mat(0x9b865f,{roughness:1}),gx,y0+.09,gz,0,rot,0); // packed earth
-    add(boxG(w+.35,.32,d+.35),stoneM,gx,y0+.16,gz,0,rot,0);
+    add(boxG(w+.35,.65,d+.35),stoneM,gx,y0+.1,gz,0,rot,0); // raised stone plinth
     add(boxG(w,wh,d),wall,gx,y0+.32+wh/2,gz,0,rot,0);
     const rh=0.9*sc, ov=0.34*sc, run=d/2+ov, slope=Math.hypot(run,rh), pitch=Math.atan2(rh,run);
     const cos=Math.cos(rot), sin=Math.sin(rot);
@@ -850,6 +855,7 @@ function addVillageHuts(ch){
     const merged=mergeGeometries(parts,false);
     if(merged){
       const m=new THREE.Mesh(merged,material);
+      m.name='village'; // stripped from remote-fort cache copies (heights are chapter-local)
       m.castShadow=true;m.receiveShadow=true;fort.add(m);
     }
     parts.forEach(g=>g.dispose());
@@ -861,6 +867,11 @@ function cacheForts(){
     buildFort(ch);
     const group=new THREE.Group();
     group.add(copyStatic(fort),copyStatic(travelRoad),peripheralTrees());
+    // Village huts/foundation stones are grounded for their own chapter only;
+    // never render them in offset remote copies.
+    const strip=[];
+    group.traverse(o=>{if(o.name==='village'||o.name==='foundation')strip.push(o)});
+    strip.forEach(o=>o.parent?.remove(o));
     if(ch===0)group.add(copyStatic(mainRoad),copyStatic(courtyard));
     for(const crop of cropGroups)group.add(copyStatic(crop));
     fortCache.push({group,outline:mapOutline.map(p=>p.slice()),
