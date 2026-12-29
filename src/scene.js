@@ -527,6 +527,7 @@ function trainingHouse(x,z){
   roof.rotation.y=Math.PI/4;roof.scale.z=.82;
   for(let i=0;i<3;i++)block(fort,x,.08+i*.08,z+3.0-i*.28,2.3,.08,.65,0x858473);
 }
+let foundationMeshes=[];
 function campTent(x,z){
   cameraBox(x,z,1.8,1.8,0,2.1);
   block(fort,x,0,z,3.2,.16,3.1,0x806b48);
@@ -646,6 +647,14 @@ function buildFort(ch){
   const [cx,cz]=worlds[ch].camp;
   reserveArea(cx,cz,9,'camp');
   addVillageHuts(ch);
+  // Foundation stones at camp, revealed one by one during Rajgad's build task.
+  foundationMeshes=[];
+  for(let i=0;i<8;i++){
+    const [sx,sz]=campPoint(ch,5.5+(i%4)*1.15,4.5+((i/4)|0)*1.5);
+    const stone=mesh(fort,cube,0x8f8874,sx,terrainY(sx,sz),sz);
+    stone.scale.set(.95,.5,1.15);stone.visible=false;
+    foundationMeshes.push(stone);
+  }
   // Static fort geometry is baked into merged meshes: freeze local matrices
   // (flag meshes stay live for the capture animation).
   const flagMeshes=new Set(flags.map(f=>f.mesh));
@@ -1454,6 +1463,20 @@ const raidActors=Array.from({length:5},()=>{
   root.visible=false;
   return {root,legs};
 });
+// Smoke columns and a red beacon mark the attacked village during a raid.
+const raidSmoke=new THREE.Group();scene.add(raidSmoke);
+const raidSmokeSprites=[];
+{
+  const smokeMat=new THREE.SpriteMaterial({map:mistTex,color:0x57463a,transparent:true,opacity:.62,depthWrite:false});
+  for(let i=0;i<5;i++){
+    const s=new THREE.Sprite(smokeMat);
+    s.scale.set(4.6,7.5,1);s.userData.phase=i*1.37;
+    raidSmoke.add(s);raidSmokeSprites.push(s);
+  }
+}
+raidSmoke.visible=false;
+const raidBeacon=mesh(scene,new THREE.OctahedronGeometry(.48),0xff5a3c,0,-50,0,{emissive:0xff3c1e,emissiveIntensity:1.4});
+raidBeacon.castShadow=false;raidBeacon.visible=false;
 // Drop-in CC BY Mavala GLB (assets/mavala.glb or embedded base64).
 // Falls back silently to the original procedural characters when absent.
 const mavalaMixers=[];
@@ -1711,10 +1734,10 @@ const chapters=[
     {x:-10,z:14,label:'Baji Pasalkar',speaker:'Baji Pasalkar',title:'A promise to the village',text:'The Maval hills are ready to support Swarajya, but Adilshahi scouts have been seen near the hamlet. Sound the alarm drum at camp and drive off the raiders before they reach the homes.'},
     {x:0,z:-4,label:'Fort entrance',speaker:'Shivaji Maharaj',title:'The first threshold',text:'Torna became a foundation of Swarajya. Its people and stores are now our responsibility. Let the Mavalas see the work through.'}]},
   {name:'Rajgad',subtitle:'Chapter 2 · 1647 · A home for Swarajya',enemy:'Adilshahi',scenes:[
-    {x:-10,z:14,label:'Master builder',speaker:'Master builder',title:'A hill called Murumbdev',text:'Shivaji Maharaj plans a capital here. Riders are probing the villages around Murumbdev — protect them first, then drill the Mavalas and scouts at camp.'},
+    {x:-10,z:14,label:'Master builder',speaker:'Master builder',title:'A hill called Murumbdev',text:'Shivaji Maharaj plans a capital here. Riders are probing the villages around Murumbdev — protect them first, then raise the first foundation stones with the builders at camp.'},
     {x:0,z:-25,label:'Council courtyard',speaker:'Jijabai',title:'A capital takes shape',text:'Rajgad is becoming a seat of government. Appoint trusted stewards and let the villages bring their petitions.'}]},
   {name:'Sinhagad',subtitle:'Chapter 3 · 1670 · The return to Kondana',enemy:'Mughal',scenes:[
-    {x:-10,z:14,label:'Tanaji Malusare',speaker:'Tanaji Malusare',title:'Return to Kondana',text:'Kondana passed to the Mughals under the 1665 Treaty of Purandar. Mughal patrols are threatening the villages. Defend the hamlet, then prepare the Mavalas for the ascent.'},
+    {x:-10,z:14,label:'Tanaji Malusare',speaker:'Tanaji Malusare',title:'Return to Kondana',text:'Kondana passed to the Mughals under the 1665 Treaty of Purandar. Mughal patrols are threatening the villages. Defend the hamlet, then scout the pass unseen before the ascent.'},
     {x:0,z:-4,label:'Fort entrance',speaker:'Shivaji Maharaj',title:'The cost of victory',text:'The Marathas regained Kondana in 1670. Tanaji Malusare lost his life in the battle. Remember him and the Mavalas who served with him.'}]}
 ];
 let chapter=0,step=0,open=false,finished=false,phase='talk',harvested=[],totalScore=0,pendingScore=0,battleTime=0,dialogKind='';
@@ -1780,7 +1803,7 @@ function arriveChapter(){
   camera.position.x+=ox-nx;camera.position.z+=oz-nz;
   chapter++;step=0;phase='talk';harvested=[];pendingScore=0;battleTime=0;victoryUntil=0;flagChangeStart=0;
   lastRally=-4;activityTime=0;bought.clear();resetFields();
-  completedActivities.clear();raidState=null;el('raidPanel').hidden=true;raidActors.forEach(a=>a.root.visible=false);
+  completedActivities.clear();raidState=null;el('raidPanel').hidden=true;raidActors.forEach(a=>a.root.visible=false);raidSmoke.visible=false;raidBeacon.visible=false;
   closeHub();el('shop').hidden=true;
   player.set(worlds[chapter].spawn[0],0,worlds[chapter].spawn[1]);
   buildFort(chapter);intro=8;heading=0;chapterCard(chapter);ui();
@@ -1835,8 +1858,17 @@ function startRaid(){
   raidState={time:0,duration,raiders,count,cleared:0,alarmed:false,alarmTime:0,
     beats:0,lastBeat:-9,village:[vx,vz],dir:[dx,dz]};
   raidActors.forEach(a=>a.root.visible=false);
+  // Make the attack unmissable: smoke over the rooftops, a red beacon, and a banner.
+  raidSmokeSprites.forEach((s,i)=>{
+    const a=i*1.9,sx=vx+Math.cos(a)*(1.5+(i%2)*2.2),sz=vz+Math.sin(a)*(1.5+(i%2)*2.2);
+    s.position.set(sx,terrainY(sx,sz)+2.6,sz);
+  });
+  raidSmoke.visible=true;
+  raidBeacon.position.set(vx,terrainY(vx,vz)+3.6,vz);
+  raidBeacon.visible=true;
   el('raidHint').textContent='Beat the alarm drum twice at camp, or drive off the raiders with E.';
   el('raidPanel').hidden=false;
+  showWarCry('Village under attack!');
   sound.event('raid');
 }
 function updateRaid(dt,t){
@@ -1872,6 +1904,13 @@ function updateRaid(dt,t){
   if(impact){
     endRaid(false,'The raiders reached the hamlet before help arrived. Stores were lost and the villagers were shaken.');return;
   }
+  raidBeacon.rotation.y=t*2.2;
+  raidBeacon.position.y=terrainY(r.village[0],r.village[1])+3.6+Math.sin(t*2.5)*.22;
+  raidSmokeSprites.forEach(s=>{
+    const p=s.userData.phase;
+    s.material.opacity=.55+.12*Math.sin(t*1.3+p);
+    s.scale.set(4.4+Math.sin(t*.7+p)*.9,7.2+Math.sin(t*.9+p*2)*1.1,1);
+  });
   el('raidClock').textContent=Math.max(0,Math.ceil(r.duration-r.time))+'s to impact';
   el('raidBar').style.width=((1-Math.min(1,r.time/r.duration))*100)+'%';
   el('raidCount').textContent=r.alarmed
@@ -1905,6 +1944,7 @@ function driveOffRaider(i){
 function endRaid(success,text){
   if(phase!=='raid')return;
   raidActors.forEach(a=>a.root.visible=false);
+  raidSmoke.visible=false;raidBeacon.visible=false;
   el('raidPanel').hidden=true;
   phase='raidEnd';
   if(success){
@@ -1921,22 +1961,36 @@ function endRaid(success,text){
   ui();
 }
 
-// Camp activity hub: three quick, distinct drills available at every camp.
-const hubActivities=[
-  {id:'dhol',name:'War drum · dhol',desc:'Strike on the beat · timing drill'},
-  {id:'archery',name:'Archery practice',desc:'Hit the bullseye · aiming drill'},
-  {id:'routes',name:'Scout the pass',desc:'Read the patrols · route planning'}
+// Camp activity hub: each chapter has its own required task (first entry);
+// the other two activities are optional bonus drills that rotate per chapter.
+const activityDefs={
+  dhol:{name:'War drum rally',desc:'Strike the dhol on the beat to muster the warband'},
+  archery:{name:'Archery practice',desc:'Hit the bullseye · aiming drill'},
+  routes:{name:'Read the patrols',desc:'Choose the safe route · planning drill'},
+  build:{name:'Raise the foundation',desc:'Hammer each foundation stone into place'},
+  scout:{name:'Scout the pass',desc:'Slip past the patrol when its back is turned'}
+};
+const chapterActivities=[
+  ['dhol','archery','routes'],
+  ['build','dhol','routes'],
+  ['scout','archery','dhol']
 ];
+const requiredActivity=ch=>chapterActivities[ch][0];
+const chapterActivityList=ch=>chapterActivities[ch].map(id=>({id,...activityDefs[id]}));
 const routeNames=['Ridge trail','River bed','Forest shortcut'];
 const routePatrols=[[0,2,1],[2,0,1],[1,2,0]];
 const completedActivities=new Set();
 let hubOpen=false,hubGame=null;
 function updateHubSummary(){
-  el('hubStatus').textContent=completedActivities.size+' / '+hubActivities.length+' drills completed'+
-    (completedActivities.size===hubActivities.length?' · All drills mastered!':'');
+  const list=chapterActivityList(chapter),req=requiredActivity(chapter);
+  const reqDone=completedActivities.has(req);
+  el('hubStatus').textContent=reqDone
+    ?'Required task complete · '+completedActivities.size+' / '+list.length+' activities done'+
+      (completedActivities.size===list.length?' · All activities mastered!':'')
+    :'Required task: '+activityDefs[req].name+' · '+completedActivities.size+' / '+list.length+' activities done';
   const depart=el('hubDepart');
-  depart.disabled=completedActivities.size===0;
-  depart.textContent=completedActivities.size===hubActivities.length
+  depart.disabled=!reqDone;
+  depart.textContent=completedActivities.size===list.length
     ?'Begin the walk · bonus →':'Begin the walk →';
 }
 function openHub(){
@@ -1953,12 +2007,18 @@ function renderHubMenu(){
   el('hubMenu').hidden=false;el('hubGame').hidden=true;
   el('hubEyebrow').textContent='CAMP ACTIVITY HUB · '+chapters[chapter].name.toUpperCase();
   el('hubTitle').textContent='Prepare the Mavalas';
-  el('hubIntro').textContent='Choose drills before the march. Each one strengthens the Mavalas and adds to your Swarajya score.';
+  el('hubIntro').textContent=[
+    'Torna needs its warband mustered. Beat the dhol rally to call the Mavalas together before the march.',
+    'Rajgad rises stone by stone. Raise the first foundation stones with the builders before the march.',
+    'Kondana hides behind Mughal patrols. Scout the pass unseen before leading the climb.'
+  ][chapter];
   el('hubChoices').replaceChildren();
-  hubActivities.forEach(a=>{
+  const req=requiredActivity(chapter);
+  chapterActivityList(chapter).forEach(a=>{
     const b=document.createElement('button');
     const done=completedActivities.has(a.id);
-    b.innerHTML='<strong>'+a.name+(done?' · Completed':'')+'</strong><small>'+a.desc+'</small>';
+    const tag=done?' · Completed':a.id===req?' · Required task':' · Optional bonus';
+    b.innerHTML='<strong>'+a.name+tag+'</strong><small>'+a.desc+'</small>';
     b.disabled=done;b.onclick=()=>startHubGame(a.id);
     el('hubChoices').append(b);
   });
@@ -1994,6 +2054,25 @@ function startHubGame(id){
     target.innerHTML='<i></i><i></i>';
     const aim=document.createElement('div');aim.id='aimDot';
     stage.append(target,aim);
+  }else if(id==='build'){
+    hubGame={id,action:'timing',stones:0,score:0,hits:0,done:false};
+    foundationMeshes.forEach(s=>s.visible=false);
+    el('hubGameTitle').textContent='Raise the foundation';
+    el('hubStrike').textContent='Hammer · E';
+    el('hubGameHelp').textContent='Press E to hammer each foundation stone into place (0 / 8).';
+    const grid=document.createElement('div');grid.id='foundationGrid';
+    for(let i=0;i<8;i++){const d=document.createElement('div');d.className='stoneDot';grid.append(d)}
+    stage.append(grid);
+  }else if(id==='scout'){
+    hubGame={id,action:'timing',crossings:0,score:0,hits:0,done:false};
+    el('hubGameTitle').textContent='Scout the pass';
+    el('hubStrike').textContent='Slip past · E';
+    el('hubGameHelp').textContent='Press E when the patrol\'s back is turned (its dot reaches the edge) to slip past — 3 crossings to reach the fort.';
+    const track=document.createElement('div');track.className='hubTrack';
+    const patrol=document.createElement('div');patrol.id='patrolDot';
+    const scout=document.createElement('div');scout.id='scoutMark';scout.title='You';
+    const goal=document.createElement('div');goal.id='scoutGoal';goal.title='Fort';
+    stage.append(track,patrol,scout,goal);
   }else{
     hubGame={id,action:'choice',done:false};
     el('hubGameTitle').textContent='Scout the pass';
@@ -2026,6 +2105,10 @@ function updateHubGame(now){
     el('aimDot').style.top=((1-aim)*42+8)+'%';
     hubGame.aim=aim;
     if(hubGame.shots>=3&&now>hubGame.lastShot+420)finishHubGame();
+  }else if(hubGame.id==='scout'){
+    const phase=Math.sin((now/1000)*1.4);
+    el('patrolDot').style.left=(50+42*phase)+'%';
+    el('patrolDot').classList.toggle('turned',Math.abs(phase)>.72);
   }
 }
 function hubStrike(){
@@ -2048,6 +2131,27 @@ function hubStrike(){
     best.judged='hit';g.score+=pts;g.hits++;
     el('hubGameHelp').textContent=(perfect?'Perfect beat!':'Close beat!')+' +'+pts+' pts ('+g.hits+' / 5)';
     sound.event('complete');
+  }else if(hubGame.id==='build'){
+    const g=hubGame;
+    g.stones++;g.hits=g.stones;g.score+=3;
+    if(foundationMeshes[g.stones-1])foundationMeshes[g.stones-1].visible=true;
+    const dots=el('foundationGrid')?.children;
+    if(dots&&dots[g.stones-1])dots[g.stones-1].classList.add('set');
+    sound.event('hammer');
+    el('hubGameHelp').textContent='Stone '+g.stones+' laid ('+g.stones+' / 8). The foundation rises.';
+    if(g.stones>=8)finishHubGame();
+  }else if(hubGame.id==='scout'){
+    const g=hubGame,phase=Math.sin((now/1000)*1.4);
+    if(Math.abs(phase)>.72){
+      g.crossings++;g.hits=g.crossings;g.score+=12;
+      sound.event('slip');
+      el('hubGameHelp').textContent='Past the patrol, unseen! ('+g.crossings+' / 3 crossings)';
+      if(g.crossings>=3)finishHubGame();
+    }else{
+      g.crossings=Math.max(0,g.crossings-1);g.hits=g.crossings;
+      sound.event('spotted');
+      el('hubGameHelp').textContent='Spotted! Wait until the patrol reaches the edge (back turned), then slip past.';
+    }
   }else{
     const g=hubGame,aim=Math.sin((now/1000)*2.3),dist=Math.abs(aim);
     const pts=dist<.13?15:dist<.32?10:dist<.58?5:0;
@@ -2067,14 +2171,14 @@ function hubStrike(){
 function finishHubGame(){
   if(!hubGame||hubGame.done)return;
   hubGame.done=true;
-  const g=hubGame,need=g.id==='dhol'?3:2;
+  const g=hubGame,need={dhol:3,archery:2,build:8,scout:3}[g.id]??2;
   const bonus=g.hits>=need?10:0,total=g.score+bonus;
   pendingScore+=total;
   if(bonus)mavalaPower=Math.min(100,mavalaPower+3);
   completedActivities.add(g.id);
   el('hubStrike').disabled=true;el('hubStrike').hidden=true;
-  el('hubGameHelp').textContent=(g.id==='dhol'?'Dhol drill':'Archery drill')+
-    ' complete · '+total+' pts'+(bonus?' including +10 drill bonus':'')+'. Choose another drill or set out.';
+  el('hubGameHelp').textContent=activityDefs[g.id].name+
+    ' complete · '+total+' pts'+(bonus?' including +10 drill bonus':'')+'. Choose another activity or set out.';
   el('hubGameScore').textContent='+'+total+' pts';
   sound.event(bonus?'complete':'dialog');
   updateHubSummary();ui();
@@ -2165,7 +2269,7 @@ function ui(){
   const objectives={talk:'Speak with '+c.scenes[0].label+'.',
     raid:'Village under attack! Sound the alarm drum or drive off the raiders.',
     raidEnd:'Speak with the village headman.',
-    hub:'Open the camp activity hub at the council table, then set out.',
+    hub:'Complete the required task at the camp activity hub: '+activityDefs[requiredActivity(chapter)].name+'.',
     ready:'Open the camp activity hub at the council table.',
     march:'The Mavalas are walking toward '+c.name+'.',
     battle:'The groups are engaged. Watch the encounter.',
@@ -2174,7 +2278,7 @@ function ui(){
     shop:'Visit the fort supply shop.',rest:'Visit the fort quarters to rest.',restActive:'The Mavalas are resting.',
     depart:'Return to the gate to depart.',travel:'Travel to the next camp.'};
   el('objective').textContent=finished?'Campaign complete.':objectives[phase];
-  el('progress').textContent='Fort '+(chapter+1)+' / 3 · Drills '+completedActivities.size+' / 3';
+  el('progress').textContent='Fort '+(chapter+1)+' / 3 · Task '+(completedActivities.has(requiredActivity(chapter))?'ready':'pending');
   el('score').textContent=totalScore;
   el('pending').textContent=pendingScore?(pendingScore>0?'+':'')+pendingScore+' pending':'';
   el('encounter').hidden=phase!=='battle';
@@ -2227,7 +2331,7 @@ function restart(){
   if(viewingFort)setFortView(false);
   chapter=0;step=0;open=false;finished=false;intro=0;heading=0;keys.clear();
   phase='talk';harvested=[];totalScore=0;pendingScore=0;battleTime=0;victoryUntil=0;flagChangeStart=0;dialogKind='';securedForts.clear();resetFields();
-  completedActivities.clear();raidState=null;el('raidPanel').hidden=true;raidActors.forEach(a=>a.root.visible=false);
+  completedActivities.clear();raidState=null;el('raidPanel').hidden=true;raidActors.forEach(a=>a.root.visible=false);raidSmoke.visible=false;raidBeacon.visible=false;
   mavalaPower=60;lastRally=-4;activityTime=0;coins=0;accessories=0;bought.clear();shopOpen=false;
   closeHub();el('shop').hidden=true;
   player.set(worlds[0].spawn[0],0,worlds[0].spawn[1]);el('dialog').hidden=true;el('next').textContent='Continue →';
@@ -2274,8 +2378,8 @@ el('shopDone').onclick=closeShop;
 el('hubBack').onclick=renderHubMenu;
 el('hubStrike').onclick=hubStrike;
 el('hubDepart').onclick=()=>{
-  if(!completedActivities.size)return;
-  const bonus=completedActivities.size===hubActivities.length;
+  if(!completedActivities.has(requiredActivity(chapter)))return;
+  const bonus=completedActivities.size===chapterActivityList(chapter).length;
   if(bonus){pendingScore+=15;mavalaPower=Math.min(100,mavalaPower+4)}
   closeHub();beginMarch();
 };

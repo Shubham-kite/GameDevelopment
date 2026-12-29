@@ -212,3 +212,15 @@ body.encounter-session #trainingLabel{visibility:hidden}
   #hubGameHelp{min-height:30px}
 }
 body.interacting #raidPanel{visibility:hidden}
+.hubTrack{position:absolute;left:8%;right:8%;top:50%;height:2px;background:#a88754}
+#patrolDot{position:absolute;top:50%;left:50%;width:18px;height:18px;margin:-9px 0 0 -9px;
+  border-radius:50%;background:#c76a5a;border:2px solid #e8a094;transform:translateX(-50%)}
+#patrolDot.turned{background:#8b6a5a;border-color:#c9a888}
+#scoutMark{position:absolute;right:10%;top:50%;width:14px;height:14px;margin-top:-7px;
+  background:#ffcf80;transform:rotate(45deg);box-shadow:0 0 8px #ffcf80}
+#scoutGoal{position:absolute;left:6%;top:50%;width:0;height:0;margin-top:-9px;
+  border-left:9px solid transparent;border-right:9px solid transparent;border-bottom:16px solid #f0a04b}
+#foundationGrid{position:absolute;inset:0;display:grid;grid-template-columns:repeat(4,1fr);
+  gap:10px;padding:30px 18px;align-content:center}
+.stoneDot{height:36px;border:2px dashed #a88754;border-radius:6px;background:#2b2419}
+.stoneDot.set{background:#9a8f74;border:2px solid #d8cdb2}

@@ -192,6 +192,13 @@ export class Soundscape {
       this.tone(105,58,.55,.13,'sine');
       this.music?.dhol({gain:this.bus,mode:'encounter'},this.ctx.currentTime,'ge',1.2);
     }
+    if(name==='hammer'){
+      this.tone(210,95,.11,.13,'square');
+      this.rustle(.1);
+      this.tone(1180,900,.05,.04,'triangle');
+    }
+    if(name==='spotted'){this.tone(520,210,.3,.09,'sawtooth')}
+    if(name==='slip'){this.rustle(.12);this.tone(440,660,.22,.05,'sine')}
   }
   tick(moving,phase,chapter=0){
     this.chapter=chapter;this.lastPhase=phase;
