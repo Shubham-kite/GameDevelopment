@@ -2428,7 +2428,7 @@ function ui(){
     hub:'Complete the required task at the camp activity hub: '+activityDefs[requiredActivity(chapter)].name+'.',
     ready:'Open the camp activity hub at the council table.',
     march:'The Mavalas are walking toward '+c.name+'.',
-    battle:'Fight the enemy line! Strike with E / J / click · Rally with R.',
+    battle:compactUI.matches?'Fight the enemy line! Tap Interact to strike · tap Rally to rally.':'Fight the enemy line! Strike with E / J / click · Rally with R.',
     finish:'Visit '+c.scenes[1].label+' to hear the outcome.',
     training:'Visit the training house.',trainingActive:'Mavalas are training.',
     shop:'Visit the fort supply shop.',rest:'Visit the fort quarters to rest.',restActive:'The Mavalas are resting.',
@@ -2838,7 +2838,8 @@ function animate(){
       objective?[objective.x+ox,objective.z+oz]:null);
     lastMapUpdate=t;
   }
-  el('prompt').textContent=target&&target.field?'E · Optional harvest +10':target?'E · '+(target.label||target.title||'Interact'):'E · Interact';
+  const actKey=compactUI.matches?'Tap Interact':'E';
+  el('prompt').textContent=target&&target.field?actKey+' · Optional harvest +10':target?actKey+' · '+(target.label||target.title||'Interact'):actKey+' · Interact';
   el('prompt').hidden=!(target&&!open);
   renderer.render(scene,camera);
 }

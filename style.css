@@ -96,7 +96,7 @@
     width:min(220px,60vw);z-index:3}
   #rally{min-height:44px;min-width:60px;touch-action:manipulation}
   body.encounter-session aside,body.training-session aside{top:calc(var(--safe-top) + 6px)}
-  body.encounter-session #touch,body.training-session #touch{visibility:hidden}
+  body.training-session #touch{visibility:hidden}
   #dialog,#shop{position:fixed;z-index:10}
   #dialog .card,#shop .card{width:96vw;max-height:65dvh;overflow:auto}
   #dialog button,#shop button{min-height:44px;touch-action:manipulation}
