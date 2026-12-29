@@ -1903,7 +1903,7 @@ let raidState=null;
 function startRaid(){
   const [vx,vz]=villageTargets[chapter],[cx,cz]=worlds[chapter].camp;
   const len=Math.hypot(vx-cx,vz-cz)||1,dx=(vx-cx)/len,dz=(vz-cz)/len;
-  const count=[3,4,5][chapter],duration=13.5,raiders=[];
+  const count=[3,4,5][chapter],duration=[22,24,26][chapter],raiders=[];
   for(let i=0;i<count;i++){
     const off=(i%3-1)*1.7,sx=vx+dx*(12.5+i*1.3)-dz*off,sz=vz+dz*(12.5+i*1.3)+dx*off;
     raiders.push({sx,sz,tx:vx-dz*off,tz:vz+dx*off,x:sx,z:sz,cleared:false,
@@ -1928,8 +1928,18 @@ function startRaid(){
 function updateRaid(dt,t){
   if(phase!=='raid'||!raidState)return;
   const r=raidState;r.time+=dt;
-  const retreating=r.alarmed&&r.time>r.alarmTime+2.8;
-  if(retreating&&!r.clashStarted){
+  // Defenders clash with the raiders for a sustained fight (10s+) after the
+  // alarm before the raiders break and flee.
+  const retreating=r.alarmed&&r.time>r.alarmTime+10;
+  if(r.alarmed&&!retreating){
+    r.clashTick=(r.clashTick||0)+dt;
+    if(r.clashTick>.9){
+      r.clashTick=0;
+      const engaged=r.raiders.find(x=>!x.cleared&&campers.some(c=>Math.hypot(c.root.position.x-x.x,c.root.position.z-x.z)<3.2));
+      if(engaged)spawnClash(engaged.x,engaged.z);
+    }
+  }
+  if(r.alarmed&&r.time>r.alarmTime+2.6&&!r.clashStarted){
     r.clashStarted=true;
     const first=r.raiders.find(x=>!x.cleared);
     if(first)spawnClash(first.x,first.z);
@@ -1948,7 +1958,7 @@ function updateRaid(dt,t){
     if(raider.cleared){actor.root.visible=false;return}
     const dur=r.duration*(.94+i*.05);
     if(retreating){
-      const flee=Math.min(1,(r.time-r.alarmTime-2.8)/1.8);
+      const flee=Math.min(1,(r.time-r.alarmTime-10)/1.8);
       raider.x=raider.tx+r.dir[0]*flee*16;
       raider.z=raider.tz+r.dir[1]*flee*16;
       actor.root.rotation.y=Math.atan2(r.dir[0],r.dir[1]);
@@ -1976,7 +1986,7 @@ function updateRaid(dt,t){
     const stride=t*7+i;
     actor.legs.forEach((leg,j)=>leg.rotation.x=Math.sin(stride+j*Math.PI)*.38);
   });
-  if(retreating&&r.time>r.alarmTime+4.6){
+  if(retreating&&r.time>r.alarmTime+11.8){
     endRaid(true,'The alarm rallied the Mavalas in time and the raiders fled back to the hills.');return;
   }
   if(impact){
@@ -1992,7 +2002,7 @@ function updateRaid(dt,t){
   el('raidClock').textContent=Math.max(0,Math.ceil(r.duration-r.time))+'s to impact';
   el('raidBar').style.width=((1-Math.min(1,r.time/r.duration))*100)+'%';
   el('raidCount').textContent=r.alarmed
-    ?'Mavalas responding · drive off raiders with E ('+r.cleared+' / '+r.count+')'
+    ?'Mavalas fighting at the village · strike raiders with E / J ('+r.cleared+' / '+r.count+' driven off)'
     :'Raiders '+r.count+' · '+(r.beats?'Beat the alarm drum again':'Beat the alarm drum twice at camp (E)');
 }
 function raiseAlarmBeat(){
@@ -2005,7 +2015,7 @@ function raiseAlarmBeat(){
   }else{
     r.alarmed=true;r.alarmTime=r.time;
     sound.event('alarm');showWarCry('Har Har Mahadev');
-    el('raidHint').textContent='The Mavalas are coming! Drive off any raider you meet with E.';
+    el('raidHint').textContent='The Mavalas are coming! Join the fight at the village — strike raiders with E / J / click.';
   }
 }
 let heroAttackUntil=0,heroStrikeCd=0;
