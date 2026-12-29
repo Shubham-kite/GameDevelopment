@@ -1660,7 +1660,7 @@ function poseShield(i,x,y,z,angle,size){
 }
 for(let i=0;i<unitCount;i++){
   const side=i<12?0:1,j=i%12;
-  units.push({side,j,phase:rand()*6.28});
+  units.push({side,j,phase:rand()*6.28,hp:3,dead:false,deathT:0,stagger:0,kbx:0,kbz:0,x:0,z:0,_bt:0});
   const maratha=side===0;
   const c=new THREE.Color(maratha?0xd78a32:0x668ca0);
   unitDhoti.setColorAt(i,new THREE.Color(maratha?0xe8d8b8:0xd2c9b8));
@@ -1701,6 +1701,10 @@ function poseSoldier(i,x,y,z,angle,size,bob,legTilt,armTilt){
       z-Math.sin(angle)*(k?-.28:.28)*size,size,size,size,angle,armTilt*(k?1:-1));
   }
 }
+function resetBattleUnits(){
+  const hp=chapter===2?4:3;
+  units.forEach(u=>{u.hp=hp;u.dead=false;u.deathT=0;u.stagger=0;u.kbx=0;u.kbz=0;u._bt=0});
+}
 function animateUnits(elapsed,active){
   unitParts.forEach(p=>p.visible=active);
   if(!active)return;
@@ -1724,9 +1728,21 @@ function animateUnits(elapsed,active){
     }
     x+=battleSites[chapter][0];
     z+=battleSites[chapter][1]-(chapter===0?-1:-15.5);
+    // Hero-inflicted knockback decays; wounded/dead units react and fall
+    x+=(u.kbx||0);z+=(u.kbz||0);u.kbx=(u.kbx||0)*.86;u.kbz=(u.kbz||0)*.86;
+    u.x=x;u.z=z;
+    const dtB=Math.max(0,elapsed-(u._bt??elapsed));u._bt=elapsed;
+    if(u.stagger>0)u.stagger-=dtB;
+    if(u.dead)u.deathT+=dtB;
+    const deadSize=u.dead?Math.max(.001,1-u.deathT*2.2):1;
     const bob=Math.abs(Math.sin(elapsed*7+u.phase))*.045;
-    const angle=u.side?Math.PI*withdraw:Math.PI;
-    poseSoldier(i,x,0,z,angle,size,bob,Math.sin(elapsed*7+u.phase)*.45,Math.sin(elapsed*8+u.phase)*.85);
+    let angle=u.side?Math.PI*withdraw:Math.PI;
+    let armAmp=.85;
+    if(u.side&&!u.dead){
+      if(Math.hypot(player.x-x,player.z-z)<4.5)angle=Math.atan2(player.x-x,player.z-z);
+      if(u.stagger>0){angle+=Math.sin(elapsed*16+u.phase)*.18;armAmp=1.5}
+    }
+    poseSoldier(i,x,0,z,angle,size*deadSize,bob,Math.sin(elapsed*7+u.phase)*.45*(u.stagger>0?1.5:1),Math.sin(elapsed*8+u.phase)*armAmp);
   });
   unitParts.forEach(p=>p.instanceMatrix.needsUpdate=true);
 }
@@ -2010,10 +2026,44 @@ function heroFight(i){
   sound.event('clash');
   if(r.hp<=0)driveOffRaider(i);
 }
+function nearestEnemyUnit(maxDist=3.2){
+  if(phase!=='battle')return null;
+  let best=null,dist=maxDist;
+  units.forEach((u,i)=>{
+    if(!u.side||u.dead)return;
+    const d=Math.hypot(player.x-u.x,player.z-u.z);
+    if(d<dist){dist=d;best={unit:u,index:i,x:u.x,z:u.z,label:'Fight enemy',enemy:true}}
+  });
+  return best;
+}
+function battleFight(u){
+  if(performance.now()<heroStrikeCd)return;
+  heroStrikeCd=performance.now()+380;
+  heroAttackUntil=heroStrikeCd;
+  heading=Math.atan2(u.x-player.x,u.z-player.z);
+  u.hp--;
+  const dx=u.x-player.x,dz=u.z-player.z,L=Math.hypot(dx,dz)||1;
+  u.kbx=(dx/L)*1.3;u.kbz=(dz/L)*1.3;
+  u.stagger=Math.max(u.stagger||0,.5);
+  spawnClash((player.x+u.x)/2,(player.z+u.z)/2);
+  sound.event('clash');
+  pendingScore+=2;mavalaPower=Math.min(100,mavalaPower+1);
+  if(u.hp<=0&&!u.dead){
+    u.dead=true;u.deathT=0;
+    pendingScore+=10;mavalaPower=Math.min(100,mavalaPower+4);
+    sound.event('dhol');
+  }
+  updatePower();ui();
+}
 function tryHeroAttack(){
-  if(phase!=='raid'||open)return;
-  const t=nearestRaider(3.4);
-  if(t){heroFight(t.raider);ui()}
+  if(open)return;
+  if(phase==='raid'){
+    const t=nearestRaider(3.4);
+    if(t){heroFight(t.raider);ui()}
+  }else if(phase==='battle'){
+    const t=nearestEnemyUnit(3.4);
+    if(t)battleFight(t.unit);
+  }
 }
 function driveOffRaider(i){
   if(phase!=='raid'||!raidState)return;
@@ -2313,6 +2363,10 @@ function nearestRaider(maxDist=3.2){
   return best;
 }
 function interactionTarget(){
+  if(phase==='battle'&&!open){
+    const best=nearestEnemyUnit();
+    if(best)return best;
+  }
   if(phase==='raid'&&raidState&&!open){
     const best=nearestRaider();
     if(best)return best;
@@ -2364,7 +2418,7 @@ function ui(){
     hub:'Complete the required task at the camp activity hub: '+activityDefs[requiredActivity(chapter)].name+'.',
     ready:'Open the camp activity hub at the council table.',
     march:'The Mavalas are walking toward '+c.name+'.',
-    battle:'The groups are engaged. Watch the encounter.',
+    battle:'Fight the enemy line! Strike with E / J / click · Rally with R.',
     finish:'Visit '+c.scenes[1].label+' to hear the outcome.',
     training:'Visit the training house.',trainingActive:'Mavalas are training.',
     shop:'Visit the fort supply shop.',rest:'Visit the fort quarters to rest.',restActive:'The Mavalas are resting.',
@@ -2386,6 +2440,7 @@ function interact(){
   if(open)return;
   const s=interactionTarget();
   if(!s)return;
+  if(s.enemy){battleFight(s.unit);return}
   if(s.raider!==undefined){heroFight(s.raider);ui();return}
   if(s.alarm){raiseAlarmBeat();return}
   if(s.field){
@@ -2467,7 +2522,7 @@ addEventListener('keyup',e=>keys.delete(keyMap[e.key]||e.key.toLowerCase()));
 addEventListener('blur',()=>keys.clear());
 el('next').onclick=next;el('interact').onclick=interact;
 el('rally').onclick=rally;
-renderer.domElement.addEventListener('pointerdown',()=>{if(phase==='raid'&&!open)tryHeroAttack()});
+renderer.domElement.addEventListener('pointerdown',()=>{if((phase==='raid'||phase==='battle')&&!open)tryHeroAttack()});
 el('shopDone').onclick=closeShop;
 el('hubBack').onclick=renderHubMenu;
 el('hubStrike').onclick=hubStrike;
@@ -2542,7 +2597,7 @@ function animate(){
       const p=Math.min(1,activityTime/duration);
       player.copy(marchCurve.getPointAt(p));
       const dir=marchCurve.getTangentAt(p);heading=Math.atan2(dir.x,dir.z);
-      if(p===1){phase='battle';battleTime=0;lastRally=-4;sound.event('battle');sound.event('battleCry');showWarCry('Har Har Mahadev');ui()}
+      if(p===1){phase='battle';battleTime=0;resetBattleUnits();lastRally=-4;sound.event('battle');sound.event('battleCry');showWarCry('Har Har Mahadev');ui()}
     }else if(activityTime>=duration){
       if(phase==='trainingActive'){mavalaPower=Math.min(100,mavalaPower+10);phase='shop';sound.event('complete')}
       else{mavalaPower=Math.min(100,mavalaPower+5);phase='depart';sound.event('chapter')}
