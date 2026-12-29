@@ -62,6 +62,9 @@ const PHRASES = {
   ]
 };
 
+// Lavani keherwa feel: two 8-beat cycles of dhol strokes per 16-step bar.
+const LAVANI_GE=[0,1,4,6,8,9,12,14],LAVANI_NA=[2,3,5,7,10,11,13,15];
+
 const MODES = {
   hills:     {steps:16,step:60/72/4,  drums:[0,8,12],          high:[4,10,14],        drone:true},
   journey:   {steps:16,step:60/100/4, drums:[0,4,8,12],        high:[2,6,10,14],      drone:true},
@@ -305,7 +308,7 @@ export class StoryMusic {
     this.fading=[];
 
     this.output=ctx.createGain();
-    this.output.gain.value=.78;
+    this.output.gain.value=.9;
 
     const limiter=ctx.createDynamicsCompressor();
     limiter.threshold.value=-13;
@@ -458,8 +461,31 @@ export class StoryMusic {
     const step=MODES[layer.mode].step;
     for(const [at,degree,length] of THEME){
       this.flute(layer,midi(root,degree)+12,t+at*step,
-        Math.max(.16,length*step*.9),.055);
+        Math.max(.16,length*step*.9),.098);
     }
+  }
+
+  // Harmonium-style sustained chord tones under the melody
+  harmoniumChord(layer,root,t,step,deg){
+    const hold=step*3.8;
+    this.voice(layer,'reed',midi(root,deg)-12,t,hold,.034,-.18);
+    this.voice(layer,'reed',midi(root,deg+2)-12,t,hold,.027,.16);
+    this.voice(layer,'reed',midi(root,deg)-24,t,hold,.02,0);
+  }
+
+  // Powada-style rhythmic narrated chant over the folk groove
+  powada(layer,root,t,step,volume){
+    const seq=[[0,0,'a'],[1,0,'a'],[2,2,'i'],[3,2,'a'],[4,4,'a'],[6,3,'e'],[8,2,'a'],[10,1,'a'],[12,0,'a']];
+    for(const [at,deg,vowel] of seq)
+      this.chantSyllable(layer,midi(root,deg)-12,vowel,t+at*step,step*.9,volume);
+  }
+
+  // Lavani keherwa dhol pattern (two 8-beat cycles)
+  lavani(layer,t,step,level){
+    for(const at of LAVANI_GE)
+      this.dhol(layer,t+at*step,'ge',level*(at%8===0?1:at%8===6?.85:.62));
+    for(const at of LAVANI_NA)
+      this.dhol(layer,t+at*step,'na',level*(at%8===2?.7:.45));
   }
 
   warMotive(layer,root,t,level=1){
@@ -507,7 +533,15 @@ export class StoryMusic {
 
     this.drone(layer,root,t,Math.min(3.2,barTime*.95));
 
-    if(mode!=='encounter'&&layer.bar%4===0)this.theme(layer,root,t);
+    if(mode!=='encounter'&&layer.bar%2===0)this.theme(layer,root,t);
+
+    if(!war){
+      const chord=[0,4,2,3][layer.bar%4];
+      this.harmoniumChord(layer,root,t,m.step,chord);
+      this.harmoniumChord(layer,root,t+m.step*8,m.step,[4,3,0,2][layer.bar%4]);
+      if(mode==='journey'&&layer.bar%2===1)this.powada(layer,root,t,m.step,.078);
+      if(mode==='hills'&&layer.bar%4===3)this.powada(layer,root,t,m.step,.062);
+    }
 
     if(war){
       const chantBar=intensity>=2?layer.bar%2===1:layer.bar%4===3;
@@ -539,8 +573,13 @@ export class StoryMusic {
     for(const [at,degree,length] of phrase){
       const time=t+at*m.step,duration=Math.max(.11,length*m.step*.82);
       const n=midi(root,degree)+12;
-      if(war)this.warLead(layer,n,time,duration,.065+intensity*.012);
-      else this.flute(layer,n,time,duration,mode==='victory'?.085:.075);
+      if(war)this.warLead(layer,n,time,duration,.082+intensity*.014);
+      else{
+        const vol=mode==='victory'?.135:.12;
+        this.flute(layer,n,time,duration,vol);
+        // Folk murki: quick neighbouring-note grace echo on longer tones
+        if(length>=3)this.flute(layer,n-2,time+duration*.55,m.step*.5,vol*.3);
+      }
     }
 
     for(let at=0;at<m.steps;at+=4){
@@ -549,15 +588,20 @@ export class StoryMusic {
         war?.065:.045,.6);
     }
 
-    for(const at of m.drums){
-      const accent=(at%8===0)?1:(at%4===0)?.8:.6;
-      this.dhol(layer,t+at*m.step,'ge',
-        (mode==='hills'?.35:(war?1.05:.85))*accent);
-    }
-    for(const at of m.high){
-      const accent=(at%8===4)?.95:.6;
-      this.dhol(layer,t+at*m.step,'na',
-        (mode==='hills'?.22:(war?.9:.62))*accent);
+    if(mode==='hills'||mode==='journey'){
+      // Lavani keherwa groove carries the folk feel in peaceful/journey modes
+      this.lavani(layer,t,m.step,mode==='journey'?.95:.5);
+    }else{
+      for(const at of m.drums){
+        const accent=(at%8===0)?1:(at%4===0)?.8:.6;
+        this.dhol(layer,t+at*m.step,'ge',
+          (mode==='hills'?.35:(war?1.05:.85))*accent);
+      }
+      for(const at of m.high){
+        const accent=(at%8===4)?.95:.6;
+        this.dhol(layer,t+at*m.step,'na',
+          (mode==='hills'?.22:(war?.9:.62))*accent);
+      }
     }
 
     if(war){

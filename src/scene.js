@@ -1488,6 +1488,18 @@ const raidSmokeSprites=[];
 raidSmoke.visible=false;
 const raidBeacon=mesh(scene,new THREE.OctahedronGeometry(.48),0xff5a3c,0,-50,0,{emissive:0xff3c1e,emissiveIntensity:1.4});
 raidBeacon.castShadow=false;raidBeacon.visible=false;
+// Dust bursts where blades meet during the village fight.
+const clashBursts=[];
+for(let i=0;i<10;i++){
+  const s=new THREE.Sprite(new THREE.SpriteMaterial({map:mistTex,color:0xd8c49a,transparent:true,opacity:0,depthWrite:false}));
+  s.visible=false;s.userData={age:0,active:false};scene.add(s);clashBursts.push(s);
+}
+function spawnClash(x,z){
+  const s=clashBursts.find(b=>!b.userData.active)||clashBursts[0];
+  s.userData.active=true;s.userData.age=0;
+  s.position.set(x,terrainY(x,z)+.9,z);
+  s.scale.set(1.2,.9,1);s.material.opacity=.75;s.visible=true;
+}
 // Drop-in CC BY Mavala GLB (assets/mavala.glb or embedded base64).
 // Falls back silently to the original procedural characters when absent.
 const mavalaMixers=[];
@@ -1563,6 +1575,20 @@ function animateCourtyard(t){
         THREE.MathUtils.lerp(z,vz+(i-1)*1.5,p));
       r.root.rotation.y=Math.atan2(vx-x,vz-z);
       r.legs.forEach((leg,j)=>leg.rotation.x=Math.sin(t*9+i+j*Math.PI)*.45);
+      if(p>=1){
+        // Arrived: engage the nearest raider with sword strikes
+        let best=null,bd=Infinity;
+        for(const ra of raidState.raiders){
+          if(ra.cleared)continue;
+          const d=Math.hypot(ra.x-r.root.position.x,ra.z-r.root.position.z);
+          if(d<bd){bd=d;best=ra}
+        }
+        if(best){
+          r.root.rotation.y=Math.atan2(best.x-r.root.position.x,best.z-r.root.position.z);
+          r.arms.forEach((arm,j)=>arm.rotation.x=-1.1+Math.sin(t*7.5+i*2.1+j*Math.PI)*.95);
+          r.legs.forEach(leg=>leg.rotation.x=0);
+        }
+      }
     }else{
       r.root.position.set(x,0,z);
       r.root.rotation.y=.7+i*.5+worlds[chapter].turn;
@@ -1880,12 +1906,25 @@ function startRaid(){
   el('raidHint').textContent='Beat the alarm drum twice at camp, or drive off the raiders with E.';
   el('raidPanel').hidden=false;
   showWarCry('Village under attack!');
-  sound.event('raid');
+  sound.event('raid');sound.event('alarm');
 }
 function updateRaid(dt,t){
   if(phase!=='raid'||!raidState)return;
   const r=raidState;r.time+=dt;
   const retreating=r.alarmed&&r.time>r.alarmTime+2.8;
+  if(retreating&&!r.clashStarted){
+    r.clashStarted=true;
+    const first=r.raiders.find(x=>!x.cleared);
+    if(first)spawnClash(first.x,first.z);
+    sound.event('dhol');
+  }
+  for(const b of clashBursts){
+    if(!b.userData.active)continue;
+    b.userData.age+=dt;
+    const p=b.userData.age/.55;
+    if(p>=1){b.userData.active=false;b.visible=false;continue}
+    const s=1.2+p*3.4;b.scale.set(s,s*.75,1);b.material.opacity=(1-p)*.75;
+  }
   let impact=false;
   r.raiders.forEach((raider,i)=>{
     const actor=raidActors[i];
@@ -1906,6 +1945,9 @@ function updateRaid(dt,t){
     const y=terrainY(raider.x,raider.z)-0.08;
     actor.root.position.set(raider.x,y,raider.z);
     actor.root.visible=true;
+    // Stagger when a defender is on top of this raider
+    const pressed=r.alarmed&&campers.some(c=>Math.hypot(c.root.position.x-raider.x,c.root.position.z-raider.z)<2.6);
+    actor.root.rotation.z=pressed?Math.sin(t*11+i*2)*.17:0;
     const stride=t*7+i;
     actor.legs.forEach((leg,j)=>leg.rotation.x=Math.sin(stride+j*Math.PI)*.38);
   });
@@ -1947,8 +1989,9 @@ function driveOffRaider(i){
   if(!r||r.cleared)return;
   r.cleared=true;raidState.cleared++;
   raidActors[i].root.visible=false;
+  spawnClash(r.x,r.z);
   pendingScore+=10;mavalaPower=Math.min(100,mavalaPower+2);
-  sound.event('complete');
+  sound.event('dhol');sound.event('complete');
   if(raidState.cleared===raidState.count)
     endRaid(true,'You drove off every raider before they could reach the huts.');
 }
@@ -1956,6 +1999,7 @@ function endRaid(success,text){
   if(phase!=='raid')return;
   raidActors.forEach(a=>a.root.visible=false);
   raidSmoke.visible=false;raidBeacon.visible=false;
+  clashBursts.forEach(b=>{b.userData.active=false;b.visible=false});
   el('raidPanel').hidden=true;
   phase='raidEnd';
   if(success){
