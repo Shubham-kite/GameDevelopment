@@ -718,10 +718,17 @@ function addVillageHuts(ch){
     if(nearPlateau(wx,wz)) return null;
     if(Math.abs(gx)>150 || gz>85 || gz<-110) return null;
     if(Math.hypot(gx-worlds[ch].camp[0],gz-worlds[ch].camp[1])<12) return null;
-    const y=terrainY(wx,wz);
     const rot=rotBase+(rnd()-.5)*0.8;
     const sc=scBase*(0.85+rnd()*0.35);
     const w=(2.6+rnd()*1.2)*sc, d=(2.1+rnd()*0.8)*sc, wh=(1.35+rnd()*0.35)*sc;
+    // Ground height as rendered: the terrain mesh is displaced in scene
+    // coordinates, so sample terrainY at the hut's scene position — and at
+    // its footprint corners, taking the lowest, so no corner floats on a slope.
+    const cosR=Math.cos(rot),sinR=Math.sin(rot);
+    let groundY=Infinity;
+    for(const lx of [-w/2,0,w/2])for(const lz of [-d/2,0,d/2])
+      groundY=Math.min(groundY,terrainY(gx+lx*cosR+lz*sinR,gz-lx*sinR+lz*cosR));
+    const y=groundY;
     // Corner radius of the full footprint (walls + roof overhang + porch),
     // so rotated neighbouring huts can't interpenetrate.
     const houseRadius=.5*Math.hypot(w+.7,d+1.5)+.4;
@@ -741,7 +748,7 @@ function addVillageHuts(ch){
     const stoneM=mat(stone,{roughness:1});
     const darkM=mat(dark,{roughness:.95});
     // Embed into slope so huts don't float on uneven terrain.
-    const y0=y-0.32;
+    const y0=y-0.4;
     add(cylG(1.5*sc,1.8*sc,.18,10),mat(0x9b865f,{roughness:1}),gx,y0+.09,gz,0,rot,0); // packed earth
     add(boxG(w+.35,.32,d+.35),stoneM,gx,y0+.16,gz,0,rot,0);
     add(boxG(w,wh,d),wall,gx,y0+.32+wh/2,gz,0,rot,0);
@@ -795,7 +802,7 @@ function addVillageHuts(ch){
 
   // Villagers (simple standing civilians) near huts.
   for(const v of villagers){
-    const y=terrainY(v.x+ox,v.z+oz)-0.06;
+    const y=terrainY(v.x,v.z)-0.18;
     const body=mat([0xd97842,0x5f7a46,0xc86b3a,0x8a6a4a,0x6f7f8f,0xc59a6a][(rnd()*6)|0],{roughness:.95});
     const skin=mat(0x8a5a3c,{roughness:.9});
     const turban=mat([0xe08a3a,0xf0a040,0xd46d3b,0xe6d8b5,0xd98a52][(rnd()*5)|0],{roughness:.95});
@@ -814,7 +821,7 @@ function addVillageHuts(ch){
   for(const [gx,gz,rot] of ambush){
     const wx=gx+ox,wz=gz+oz;
     if(nearPlateau(wx,wz)) continue;
-    const y=terrainY(wx,wz)-0.06;
+    const y=terrainY(gx,gz)-0.18;
     const s=0.92;
     const dark=mat(0x5a3a2a,{roughness:.95});
     const skin=mat(0x7a5238,{roughness:.9});
@@ -1673,7 +1680,7 @@ function animateMarch(progress,t){
     const angle=Math.atan2(dir.x,dir.z),side=(u.j%3-1)*.65;
     const x=pos.x+Math.cos(angle)*side,z=pos.z-Math.sin(angle)*side;
     const size=u.side ? .001 : 1,bob=Math.abs(Math.sin(t*5.8+u.phase))*.035;
-    poseSoldier(i,x,0,z,angle,size,bob,Math.sin(t*5.8+u.phase)*.4,Math.sin(t*5.8+u.phase)*.3);
+    poseSoldier(i,x,terrainY(x,z),z,angle,size,bob,Math.sin(t*5.8+u.phase)*.4,Math.sin(t*5.8+u.phase)*.3);
   });
   unitParts.forEach(p=>p.instanceMatrix.needsUpdate=true);
 }
@@ -1853,7 +1860,7 @@ function updateRaid(dt,t){
       actor.root.rotation.y=Math.atan2(raider.tx-raider.sx,raider.tz-raider.sz);
       if(p>=1)impact=true;
     }
-    const y=terrainY(raider.x+origins[chapter][0],raider.z+origins[chapter][1]);
+    const y=terrainY(raider.x,raider.z)-0.08;
     actor.root.position.set(raider.x,y,raider.z);
     actor.root.visible=true;
     const stride=t*7+i;
@@ -2400,7 +2407,9 @@ function animate(){
     heading+=Math.atan2(Math.sin(target-heading),Math.cos(target-heading))*Math.min(dt*12,1);
     walk+=dt*11;
   }
-  hero.root.position.copy(player);hero.root.rotation.y=heading;
+  hero.root.position.copy(player);
+  if(phase!=='trainingActive')hero.root.position.y=terrainY(player.x,player.z);
+  hero.root.rotation.y=heading;
   const walking=moving||phase==='travel'||phase==='march';
   const stride=walking&&!moving?t*7.6:walk;
   hero.body.position.y=walking?Math.abs(Math.sin(stride))*.035:Math.sin(t*2)*.012;
