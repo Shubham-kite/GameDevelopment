@@ -13,11 +13,11 @@ renderer.setPixelRatio(Math.min(devicePixelRatio, 1.25));
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.02;
+renderer.toneMappingExposure = 1.12;
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0xe3b58d);
-scene.fog = new THREE.FogExp2(0xd7d4be, .0044);
-const camera = new THREE.PerspectiveCamera(48, 1, .1, 450);
+scene.fog = new THREE.FogExp2(0xd7d4be, .0038);
+const camera = new THREE.PerspectiveCamera(55, 1, .1, 450);
 const clock = new THREE.Clock();
 const el = id => document.getElementById(id);
 const compactUI=matchMedia('(max-width: 650px), (pointer: coarse)');
@@ -2563,7 +2563,7 @@ function resize(){
   camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();
 }
 addEventListener('resize',resize);resize();
-const offset=V(15,15,21),look=V(0,1,0);
+const offset=V(10.5,8.5,15),look=V(0,1,0);
 let lastHoof=0;
 let lastMapUpdate=0;
 // Dynamic resolution scaling: hold a frame-rate target by trading pixel
@@ -2814,6 +2814,9 @@ function animate(){
     camera.position.set(safe.x,safe.y,safe.z);
   }
   camera.lookAt(camTarget);
+  // Keep the lower follow camera above the terrain on slopes
+  const minCamY=terrainY(camera.position.x,camera.position.z)+1.4;
+  if(camera.position.y<minCamY)camera.position.y=minCamY;
   camera.updateMatrixWorld();
   const [tx,tz]=sites[chapter].pavilion;
   const label=V(tx,5,tz).project(camera),labelEl=el('trainingLabel');
@@ -2836,6 +2839,12 @@ function animate(){
     const objective=current();
     drawAreaMap(el('mapCanvas'),geographicBounds,mapForts,[player.x+ox,player.z+oz],
       objective?[objective.x+ox,objective.z+oz]:null);
+    const objDistEl=el('objDist');
+    if(objective&&objDistEl){
+      const dd=Math.hypot(player.x-objective.x,player.z-objective.z);
+      objDistEl.textContent='◆ '+Math.round(dd)+' m';
+      objDistEl.hidden=false;
+    }else if(objDistEl)objDistEl.hidden=true;
     lastMapUpdate=t;
   }
   const actKey=compactUI.matches?'Tap Interact':'E';

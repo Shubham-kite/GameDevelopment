@@ -8,9 +8,10 @@
 </head>
 <body>
 <canvas id="world" aria-label="Isometric fort exploration game"></canvas>
+<div id="vignette" aria-hidden="true"></div>
 <header><div class="eyebrow">SWARAJYA · STORY CAMPAIGN</div><h1 id="title">Torna</h1><div id="subtitle"></div></header>
 <button id="settingsGear" aria-label="Settings" aria-haspopup="dialog" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 2h4l.6 2.5 2 .9 2.2-1.4 2.8 2.8-1.4 2.2.9 2L23 12v3l-2.5.6-.9 2 1.4 2.2-2.8 2.8-2.2-1.4-2 .9L13.4 24h-3l-.6-2.5-2-.9-2.2 1.4-2.8-2.8 1.4-2.2-.9-2L1 14.4v-3l2.5-.6.9-2L3 6.6l2.8-2.8 2.2 1.4 2-.9z" transform="translate(2 2) scale(.83)"/><circle cx="12" cy="12" r="3.4"/></svg></button>
-<aside><div class="eyebrow">CURRENT OBJECTIVE</div><p id="objective"></p><div id="progress"></div></aside>
+<aside><div class="eyebrow">CURRENT OBJECTIVE</div><p id="objective"></p><div id="progress"></div><div id="objDist" hidden></div></aside>
 <section id="scoreboard"><div class="eyebrow">SWARAJYA SCORE</div><strong id="score">0</strong><span id="pending"></span><div id="regrowth" aria-live="off"></div></section>
 <section id="powerPanel"><div class="eyebrow">MAVALA POWER</div><strong id="power">60 / 100</strong><i><b id="powerBar"></b></i><small>Defend villages &amp; drill at camp</small></section>
 <section id="encounter" hidden><div class="eyebrow">SIMULATED ENCOUNTER · <span id="battleClock">0s</span></div><div class="morale"><span>Mavala resolve</span><i><b id="marathaBar"></b></i></div><div class="morale"><span id="enemyName">Adilshahi</span><i><b id="enemyBar"></b></i></div><button id="rally">Rally · R</button></section>

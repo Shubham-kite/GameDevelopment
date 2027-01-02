@@ -147,8 +147,10 @@ node tests/render.cjs                                     # headless render smok
 | `assets/README.txt` | Optional drop-in Mavala model instructions |
 
 Rendering notes: instanced grass/trees/units, merged static batches, a 512–1024px shadow
-map by device class, and **dynamic resolution scaling** that trades pixel density to hold
-frame rate on weaker hardware.
+map by device class, **dynamic resolution scaling** that trades pixel density to hold
+frame rate on weaker hardware, and a low cinematic follow camera with a warm grade and
+vignette (inspired by modern scenic drivers like Strada) plus a live distance-to-objective
+readout in the HUD.
 
 ## History note & credits
 

@@ -224,3 +224,17 @@ body.interacting #raidPanel{visibility:hidden}
   gap:10px;padding:30px 18px;align-content:center}
 .stoneDot{height:36px;border:2px dashed #a88754;border-radius:6px;background:#2b2419}
 .stoneDot.set{background:#9a8f74;border:2px solid #d8cdb2}
+/* Strada-style glass HUD + cinematic vignette */
+#vignette{position:fixed;inset:0;pointer-events:none;z-index:1;
+  background:radial-gradient(ellipse at center,transparent 58%,rgba(24,14,4,.34) 100%)}
+header,aside,#scoreboard,#powerPanel,#encounter,#mapPanel,#raidPanel{
+  background:rgba(16,22,19,.78);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);
+  border:1px solid rgba(255,207,148,.35);border-radius:16px}
+button{border-radius:999px}
+#settingsGear{border-radius:14px;background:rgba(16,22,19,.85);backdrop-filter:blur(8px)}
+#prompt{border-radius:999px;background:rgba(24,28,20,.85);backdrop-filter:blur(6px)}
+header,aside,#scoreboard,#powerPanel,#encounter,#mapPanel,#raidPanel,#prompt,#touch{z-index:3}
+#objDist{display:inline-block;margin-top:5px;padding:2px 11px;border-radius:999px;
+  background:rgba(233,170,87,.18);border:1px solid rgba(255,207,148,.4);
+  color:#ffcf80;font:700 11px system-ui,sans-serif}
+#objDist[hidden]{display:none}
