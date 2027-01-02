@@ -764,6 +764,9 @@ function addVillageHuts(ch){
   // Batch village geometry by shared material: one merged mesh per colour
   // instead of hundreds of individual draw calls.
   const batches=new Map(),pose=new THREE.Object3D();
+  // Yaw first, then pitch: roof panels must pitch around their own local X
+  // axis after yawing with the hut, otherwise rotated huts get skewed roofs.
+  pose.rotation.order='YXZ';
   const boxG=(w,h,d)=>{const g=cube.clone();g.scale(w,h,d);return g};
   const cylG=(rt,rb,h,seg)=>new THREE.CylinderGeometry(rt,rb,h,seg);
   const add=(geo,material,x,y,z,rx=0,ry=0,rz=0)=>{
