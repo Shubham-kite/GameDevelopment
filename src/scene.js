@@ -839,10 +839,17 @@ function addVillageHuts(ch){
     // small hearth stone near some homes
     if(rnd()<0.35){ [rx,rz]=off(-w/2-1.2,0.2); add(boxG(.5,.18,.5),mat(0x7a7068,{roughness:1}),rx,y0+.09,rz,0,rot,0); }
     reserveArea(gx,gz,houseRadius,'hut');
-    return {x:gx,z:gz,y:y0,rot,sc};
+    return {x:gx,z:gz,y:y0,rot,sc,w,d};
   };
 
   const villagers=[];
+  // Place villagers on a ring OUTSIDE the hut walls — centred jitter hid most inside.
+  const pushVillager=(h,gap,smin,smax)=>{
+    const a=rnd()*Math.PI*2;
+    const lx=Math.cos(a)*(h.w/2+gap),lz=Math.sin(a)*(h.d/2+gap);
+    const cos=Math.cos(h.rot),sin=Math.sin(h.rot);
+    villagers.push({x:h.x+lx*cos+lz*sin,z:h.z-lx*sin+lz*cos,rot:rnd()*Math.PI*2,s:smin+rnd()*(smax-smin)});
+  };
   for(const cl of clusters){
     // Golden-angle spiral gives even spacing; jittered retries dodge trees/camps.
     for(let i=0;i<cl.count;i++){
@@ -855,12 +862,8 @@ function addVillageHuts(ch){
         h=placeHut(cl.cx+Math.cos(a)*r, cl.cz+Math.sin(a)*r, 1, cl.rot);
       }
       if(!h)continue;
-      if(villagers.length < 42 && rnd() < 0.82){
-        villagers.push({x:h.x + (rnd()-.5)*2.6, z:h.z + (rnd()-.5)*2.6, rot:rnd()*Math.PI*2, s:0.85+rnd()*0.12});
-      }
-      if(villagers.length < 42 && rnd() < 0.35){
-        villagers.push({x:h.x + (rnd()-.5)*3.0, z:h.z + (rnd()-.5)*3.0, rot:rnd()*Math.PI*2, s:0.8+rnd()*0.1});
-      }
+      if(villagers.length < 42 && rnd() < 0.9)pushVillager(h,.9,.85,.97);
+      if(villagers.length < 42 && rnd() < 0.5)pushVillager(h,1.5,.8,.9);
     }
   }
   const jungle=[[-80,-38],[98,-72],[-98,12],[58,38],[-42,-78],[112,12],[-112,-58],[88,58],[-62,60],[48,-88],[-28,72],[122,-32],[-125,5],[70,78]];
@@ -868,8 +871,8 @@ function addVillageHuts(ch){
     let h=null;
     for(let attempt=0;attempt<12&&!h;attempt++)
       h=placeHut(gx+(rnd()-.5)*5,gz+(rnd()-.5)*5,0.88,rnd()*Math.PI);
-    if(h && villagers.length < 52 && rnd() < 0.85) villagers.push({x:h.x+(rnd()-.5)*2.2, z:h.z+(rnd()-.5)*2.2, rot:rnd()*Math.PI*2, s:0.82+rnd()*0.1});
-    if(h && villagers.length < 52 && rnd() < 0.35) villagers.push({x:h.x+(rnd()-.5)*2.8, z:h.z+(rnd()-.5)*2.8, rot:rnd()*Math.PI*2, s:0.8+rnd()*0.1});
+    if(h && villagers.length < 52 && rnd() < 0.9)pushVillager(h,.8,.82,.92);
+    if(h && villagers.length < 52 && rnd() < 0.45)pushVillager(h,1.3,.8,.9);
   }
 
   // Villagers (simple standing civilians) near huts.
@@ -1567,7 +1570,7 @@ function makeCow(){
 // More NPCs at other locations: road walkers, gate sentries, hamlet idlers, shrine priest.
 const routeWalkers=Array.from({length:3},()=>{const r=character(false,false);r._px=0;r._pz=0;return r});
 const gateSentries=Array.from({length:2},()=>{const r=character(false,false);r._px=0;r._pz=0;return r});
-const villageIdlers=Array.from({length:2},()=>{const r=character(false,false);r._px=0;r._pz=0;return r});
+const villageIdlers=Array.from({length:4},()=>{const r=character(false,false);r._px=0;r._pz=0;return r});
 const shrinePriest=character(false,true);
 // Extra villagers gathered at daily-life spots: fort market pair, village well, field edge.
 const extraVillagers=Array.from({length:4},()=>{const r=character(false,false);r._px=0;r._pz=0;return r});
@@ -1772,7 +1775,7 @@ function animateVillageLife(t){
     if(!lifeVisible)return;
     const [vx,vz]=villageTargets[chapter];
     const a=t*.05+i*2.4;
-    const x=vx+Math.cos(a)*(1.6+i),z=vz+Math.sin(a)*(1.6+i);
+    const x=vx+Math.cos(a)*(2.2+i*1.5),z=vz+Math.sin(a)*(2.2+i*1.5);
     const moved=Math.hypot(x-r._px,z-r._pz);
     if(moved>.001)r.root.rotation.y=Math.atan2(x-r._px,z-r._pz);
     r._px=x;r._pz=z;
