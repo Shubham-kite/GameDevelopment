@@ -1564,6 +1564,13 @@ function makeCow(){
   }
   return {root,head,tail};
 }
+// More NPCs at other locations: road walkers, gate sentries, hamlet idlers, shrine priest.
+const routeWalkers=Array.from({length:3},()=>{const r=character(false,false);r._px=0;r._pz=0;return r});
+const gateSentries=Array.from({length:2},()=>{const r=character(false,false);r._px=0;r._pz=0;return r});
+const villageIdlers=Array.from({length:2},()=>{const r=character(false,false);r._px=0;r._pz=0;return r});
+const shrinePriest=character(false,true);
+// Extra villagers gathered at daily-life spots: fort market pair, village well, field edge.
+const extraVillagers=Array.from({length:4},()=>{const r=character(false,false);r._px=0;r._pz=0;return r});
 const heroDog=makeDog(0xb08954,0x6e5233);
 const villageDog=makeDog(0x7a5c42,0x4a3826);
 const villageCow=makeCow();
@@ -1716,6 +1723,107 @@ function animateVillageLife(t){
       r.arms.forEach((arm,j)=>arm.rotation.x=Math.sin(t*8.4+i*2+j*Math.PI)*.26*amp);
     }
   });
+  // Travellers walking the camp-to-fort road, back and forth
+  routeWalkers.forEach((r,i)=>{
+    r.root.visible=lifeVisible;
+    if(!lifeVisible)return;
+    const w=worlds[chapter];
+    const pts=[[w.camp[0],w.camp[1]],...w.route,[w.arrival[0],w.arrival[1]]];
+    let total=0;
+    for(let s=0;s<pts.length-1;s++)total+=Math.hypot(pts[s+1][0]-pts[s][0],pts[s+1][1]-pts[s][1]);
+    const span=total*2;
+    let d=(((t*1.1+i*37)%span)+span)%span;
+    if(d>total)d=span-d;
+    let acc=0,x=pts[0][0],z=pts[0][1];
+    for(let s=0;s<pts.length-1;s++){
+      const [ax,az]=pts[s],[bx,bz]=pts[s+1];
+      const len=Math.hypot(bx-ax,bz-az);
+      if(d<=acc+len){const f=len?(d-acc)/len:0;x=ax+(bx-ax)*f;z=az+(bz-az)*f;break}
+      acc+=len;x=bx;z=bz;
+    }
+    const moved=Math.hypot(x-r._px,z-r._pz);
+    if(moved>.001)r.root.rotation.y=Math.atan2(x-r._px,z-r._pz);
+    r._px=x;r._pz=z;
+    r.root.position.set(x,terrainY(x,z),z);
+    const amp=Math.min(1,moved*26);
+    if(!r.customModel){
+      r.legs.forEach((leg,j)=>leg.rotation.x=Math.sin(t*8+i*2+j*Math.PI)*.4*amp);
+      r.arms.forEach((arm,j)=>arm.rotation.x=Math.sin(t*8+i*2+j*Math.PI)*.26*amp);
+    }
+  });
+  // Gate sentries pacing across the fort entrance
+  gateSentries.forEach((r,i)=>{
+    r.root.visible=lifeVisible;
+    if(!lifeVisible)return;
+    const g=sites[chapter].gate;
+    const p=(((t*.07+i*.5)%1)+1)%1;
+    const tri=p<.5?p*2:2-p*2;
+    const x=g[0]-5.5+11*tri,z=g[1]+3.2+(i?1.3:-.4);
+    r.root.position.set(x,terrainY(x,z),z);
+    r.root.rotation.y=p<.5?Math.PI/2:-Math.PI/2;
+    if(!r.customModel){
+      r.legs.forEach((leg,j)=>leg.rotation.x=Math.sin(t*7.6+i*2+j*Math.PI)*.38);
+      r.arms.forEach((arm,j)=>arm.rotation.x=Math.sin(t*7.6+i*2+j*Math.PI)*.18);
+    }
+  });
+  // Villagers idling and chatting in the hamlet centre
+  villageIdlers.forEach((r,i)=>{
+    r.root.visible=lifeVisible;
+    if(!lifeVisible)return;
+    const [vx,vz]=villageTargets[chapter];
+    const a=t*.05+i*2.4;
+    const x=vx+Math.cos(a)*(1.6+i),z=vz+Math.sin(a)*(1.6+i);
+    const moved=Math.hypot(x-r._px,z-r._pz);
+    if(moved>.001)r.root.rotation.y=Math.atan2(x-r._px,z-r._pz);
+    r._px=x;r._pz=z;
+    r.root.position.set(x,terrainY(x,z),z);
+    if(!r.customModel){
+      r.legs.forEach((leg,j)=>leg.rotation.x=Math.sin(t*7+i*2+j*Math.PI)*.3*Math.min(1,moved*26));
+      r.arms.forEach((arm,j)=>arm.rotation.x=-.3+Math.sin(t*1.7+i*2+j*1.3)*.35);
+    }
+  });
+  // Villagers gathered at daily-life spots around the world
+  extraVillagers.forEach((r,i)=>{
+    r.root.visible=lifeVisible;
+    if(!lifeVisible)return;
+    const anchors=[
+      [sites[chapter].shop[0]+.8,sites[chapter].shop[1]+2.2],
+      [sites[chapter].shop[0]-1.4,sites[chapter].shop[1]+2.6],
+      [villageTargets[chapter][0]+2.5,villageTargets[chapter][1]-2],
+      [plots[1].x-3,plots[1].z+2]
+    ];
+    const [ax,az]=anchors[i%anchors.length];
+    const a=t*.07+i*1.9;
+    const x=ax+Math.cos(a)*1.3,z=az+Math.sin(a)*1.1;
+    const moved=Math.hypot(x-r._px,z-r._pz);
+    if(moved>.001)r.root.rotation.y=Math.atan2(x-r._px,z-r._pz);
+    r._px=x;r._pz=z;
+    r.root.position.set(x,terrainY(x,z),z);
+    if(!r.customModel){
+      const amp=Math.min(1,moved*26);
+      r.legs.forEach((leg,j)=>leg.rotation.x=Math.sin(t*8+i*2+j*Math.PI)*.35*amp);
+      if(i===2){
+        // Pumping water at the village well
+        r.arms.forEach(arm=>arm.rotation.x=-1.1+Math.sin(t*2.4)*.5);
+      }else{
+        // Market/field chatter: expressive arm gestures
+        r.arms.forEach((arm,j)=>arm.rotation.x=-.35+Math.sin(t*1.9+i*2.2+j*1.4)*.4);
+      }
+    }
+  });
+  // Shrine priest bowing at worship
+  {
+    const spots=[[-9,-26.2,0],[-8,-31.2,2.9],[-9,-28.2,0]];
+    const [sx,sz,sy]=spots[chapter];
+    shrinePriest.root.visible=lifeVisible;
+    if(lifeVisible){
+      shrinePriest.root.position.set(sx,sy,sz);
+      shrinePriest.root.rotation.y=Math.PI;
+      const bow=Math.max(0,Math.sin(t*.55))**3;
+      shrinePriest.body.rotation.x=bow*.5;
+      if(!shrinePriest.customModel)shrinePriest.arms.forEach(arm=>arm.rotation.x=-bow*.9-.15);
+    }
+  }
   // Hero's dog trots alongside him everywhere
   {
     const d=heroDog;

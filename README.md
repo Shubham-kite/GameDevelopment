@@ -81,8 +81,11 @@ to pick the safe route, and the other chapters' tasks. Completing all three acti
 in a chapter gives a bonus before the march.
 
 **Village life:** the settlements are alive — farmers hoe the fields and carry harvest
-bundles back to camp, villagers roam between village, camp and fields, a dog trots
-alongside your hero, another dog patrols the hamlet, and a cow grazes by the village.
+bundles back to camp, villagers roam between village, camp and fields, travellers walk
+the camp-to-fort road, sentries pace the fort gate, villagers chat in the hamlet and
+gather at the fort market and village well, a priest bows at the shrine, a dog trots
+alongside your hero, another dog patrols the
+hamlet, and a cow grazes by the village.
 
 ### Mavala Power & Swarajya Score
 
