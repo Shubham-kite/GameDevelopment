@@ -80,6 +80,10 @@ Optional hub drills rotate too: archery practice (timing), reading enemy patrol 
 to pick the safe route, and the other chapters' tasks. Completing all three activities
 in a chapter gives a bonus before the march.
 
+**Village life:** the settlements are alive — farmers hoe the fields and carry harvest
+bundles back to camp, villagers roam between village, camp and fields, a dog trots
+alongside your hero, another dog patrols the hamlet, and a cow grazes by the village.
+
 ### Mavala Power & Swarajya Score
 
 - **Mavala Power (0–100)** starts at 60 and carries across chapters. Harvesting, drills,

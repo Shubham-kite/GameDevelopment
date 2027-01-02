@@ -1509,6 +1509,64 @@ function animateEncounterRiders(t,active){
 const roamers=Array.from({length:5},()=>character(false,false));
 const trainees=Array.from({length:3},()=>character(false,true));
 const campers=Array.from({length:3},()=>character(false,false));
+// Working villagers: farmers who hoe the fields and carry harvests to camp,
+// plus villagers roaming between village, camp and fields.
+const farmers=Array.from({length:3},()=>{
+  const r=character(false,false);
+  const bundle=mesh(r.body,cube,0xc9a95f,0,1.02,.34);
+  bundle.scale.set(.36,.28,.24);bundle.visible=false;
+  const hoe=new THREE.Group();hoe.position.set(0,-.1,.08);r.arms[1].add(hoe);
+  const shaft=mesh(hoe,new THREE.CylinderGeometry(.022,.026,1.15,5),0x6b4a30,0,-.45,.12);
+  shaft.rotation.x=.5;
+  const blade=mesh(hoe,cube,0x9a9a96,0,-.92,.4);blade.scale.set(.16,.05,.2);
+  return {...r,bundle,hoe,_px:0,_pz:0};
+});
+const villageRoamers=Array.from({length:3},()=>{const r=character(false,false);r._px=0;r._pz=0;return r});
+// Animals: hero's dog, a village dog, and a grazing cow.
+function makeDog(coat,dark){
+  const root=new THREE.Group();scene.add(root);
+  const bodyM=mesh(root,cube,coat,0,.42,0);bodyM.scale.set(.3,.32,.62);
+  const chest=mesh(root,cube,coat,0,.46,.22);chest.scale.set(.34,.36,.3);
+  const head=new THREE.Group();head.position.set(0,.58,.42);root.add(head);
+  const skull=mesh(head,cube,coat,0,0,0);skull.scale.set(.26,.24,.26);
+  const snout=mesh(head,cube,dark,0,-.03,.2);snout.scale.set(.15,.13,.2);
+  const nose=mesh(head,cube,0x2c1d16,0,-.01,.31);nose.scale.set(.07,.06,.05);
+  for(const sx of [-1,1]){
+    const ear=mesh(head,cube,dark,sx*.1,.16,-.02);ear.scale.set(.07,.16,.05);ear.rotation.z=sx*.25;
+    const eye=mesh(head,cube,0x1c130e,sx*.08,.03,.13);eye.scale.set(.035,.035,.02);
+  }
+  const tail=new THREE.Group();tail.position.set(0,.52,-.32);root.add(tail);
+  const tailMesh=mesh(tail,cube,coat,0,.09,-.08);tailMesh.scale.set(.06,.22,.06);tailMesh.rotation.x=-.5;
+  const legs=[];
+  for(const [lx,lz] of [[-.11,.2],[.11,.2],[-.11,-.22],[.11,-.22]]){
+    const leg=new THREE.Group();leg.position.set(lx,.3,lz);root.add(leg);
+    const lm=mesh(leg,cube,dark,0,-.15,0);lm.scale.set(.09,.3,.09);
+    legs.push(leg);
+  }
+  return {root,head,tail,legs,_step:0,_init:false};
+}
+function makeCow(){
+  const root=new THREE.Group();scene.add(root);
+  const hide=0xd9d0bf,dark=0x8a7a63;
+  const body=mesh(root,cube,hide,0,.95,0);body.scale.set(.78,.85,1.5);
+  const hump=mesh(root,cube,hide,0,1.32,.45);hump.scale.set(.5,.3,.5);
+  const head=new THREE.Group();head.position.set(0,1.18,.82);root.add(head);
+  const skull=mesh(head,cube,hide,0,0,.1);skull.scale.set(.42,.46,.42);
+  const muzzle=mesh(head,cube,0xc4a189,0,-.12,.36);muzzle.scale.set(.3,.26,.28);
+  for(const sx of [-1,1]){
+    const horn=mesh(head,new THREE.ConeGeometry(.05,.24,5),0xe8e0cc,sx*.2,.24,.02);horn.rotation.z=sx*-.7;
+    const ear=mesh(head,cube,dark,sx*.28,.02,0);ear.scale.set(.16,.05,.12);
+  }
+  const tail=new THREE.Group();tail.position.set(0,1.25,-.75);root.add(tail);
+  const tm=mesh(tail,cube,dark,0,-.35,-.05);tm.scale.set(.06,.75,.06);
+  for(const [lx,lz] of [[-.26,.5],[.26,.5],[-.26,-.5],[.26,-.5]]){
+    const leg=mesh(root,cube,dark,lx,.3,lz);leg.scale.set(.13,.62,.13);
+  }
+  return {root,head,tail};
+}
+const heroDog=makeDog(0xb08954,0x6e5233);
+const villageDog=makeDog(0x7a5c42,0x4a3826);
+const villageCow=makeCow();
 // Hostile raiders used only in the village defense event.
 const raiderTipGeo=new THREE.ConeGeometry(.07,.24,5);
 const raidActors=Array.from({length:5},()=>{
@@ -1597,6 +1655,112 @@ function installMavalaModel(){
   fetch('assets/mavala.glb').then(r=>r.ok?r.arrayBuffer():null).then(b=>{if(b)parse(b)}).catch(()=>{});
 }
 installMavalaModel();
+let lifeLastT=0;
+// Village life: farmers work the fields, villagers roam, dogs run, cow grazes.
+function animateVillageLife(t){
+  const dt=Math.min(Math.max(0,t-lifeLastT),.05);lifeLastT=t;
+  const lifeVisible=!['battle','march','travel','trainingActive'].includes(phase);
+  const smooth01=x=>{x=Math.max(0,Math.min(1,x));return x*x*(3-2*x)};
+  const trot=[0,Math.PI,Math.PI,0];
+  farmers.forEach((r,i)=>{
+    r.root.visible=lifeVisible;
+    if(!lifeVisible)return;
+    const plot=plots[i%plots.length];
+    const hoeSpot={x:plot.x+(i-1)*1.9,z:plot.z+2.3};
+    const camp=worlds[chapter].camp;
+    const cyc=((t*.045+i*.37)%1+1)%1;
+    let x,z,walking=false,hoeing=false,carrying=false;
+    if(cyc<.45){x=hoeSpot.x+Math.sin(t*.7+i*2)*.25;z=hoeSpot.z+Math.cos(t*.9+i)*.2;hoeing=true}
+    else if(cyc<.58){const p=smooth01((cyc-.45)/.13);x=THREE.MathUtils.lerp(hoeSpot.x,camp[0]-2,p);z=THREE.MathUtils.lerp(hoeSpot.z,camp[1]+2.5,p);walking=true;carrying=true}
+    else if(cyc<.66){x=camp[0]-2;z=camp[1]+2.5;carrying=true}
+    else{const p=smooth01((cyc-.66)/.34);x=THREE.MathUtils.lerp(camp[0]-2,hoeSpot.x,p);z=THREE.MathUtils.lerp(camp[1]+2.5,hoeSpot.z,p);walking=true}
+    const moved=Math.hypot(x-r._px,z-r._pz);
+    if(moved>.001)r.root.rotation.y=Math.atan2(x-r._px,z-r._pz);
+    else if(hoeing)r.root.rotation.y=Math.atan2(plot.x-x,plot.z-z)+Math.sin(t*.8+i)*.25;
+    r._px=x;r._pz=z;
+    r.root.position.set(x,terrainY(x,z),z);
+    r.bundle.visible=carrying;
+    r.hoe.visible=hoeing;
+    const swing=walking?Math.min(1,moved*22):0;
+    if(!r.customModel){
+      r.legs.forEach((leg,j)=>leg.rotation.x=walking?Math.sin(t*9+i*2+j*Math.PI)*.42*swing:0);
+      if(hoeing){
+        const s=Math.sin(t*2.3+i*1.4);
+        r.arms.forEach((arm,j)=>arm.rotation.x=-.75+s*.7+(j?-.12:.05));
+        r.body.rotation.x=.28+.16*s;
+      }else if(carrying){
+        r.arms.forEach(arm=>arm.rotation.x=-.95);
+        r.body.rotation.x=.08;
+      }else if(walking){
+        r.arms.forEach((arm,j)=>arm.rotation.x=Math.sin(t*9+i*2+j*Math.PI)*.3*swing);
+        r.body.rotation.x=.04;
+      }else{r.body.rotation.x=0;r.arms.forEach(arm=>arm.rotation.x=0)}
+    }
+  });
+  villageRoamers.forEach((r,i)=>{
+    r.root.visible=lifeVisible;
+    if(!lifeVisible)return;
+    const village=villageTargets[chapter],camp=worlds[chapter].camp,plot=plots[i%plots.length];
+    const pts=[[village[0]+3,village[1]+2],[camp[0]+4,camp[1]-3],[plot.x-3,plot.z+3]];
+    const u=((t*.018+i*.33)%1+1)%1;
+    const seg=Math.floor(u*3)%3,frac=smooth01(u*3-Math.floor(u*3));
+    const a=pts[seg],b=pts[(seg+1)%3];
+    const x=THREE.MathUtils.lerp(a[0],b[0],frac),z=THREE.MathUtils.lerp(a[1],b[1],frac);
+    const moved=Math.hypot(x-r._px,z-r._pz);
+    if(moved>.001)r.root.rotation.y=Math.atan2(x-r._px,z-r._pz);
+    r._px=x;r._pz=z;
+    r.root.position.set(x,terrainY(x,z),z);
+    const amp=Math.min(1,moved*26);
+    if(!r.customModel){
+      r.legs.forEach((leg,j)=>leg.rotation.x=Math.sin(t*8.4+i*2+j*Math.PI)*.4*amp);
+      r.arms.forEach((arm,j)=>arm.rotation.x=Math.sin(t*8.4+i*2+j*Math.PI)*.26*amp);
+    }
+  });
+  // Hero's dog trots alongside him everywhere
+  {
+    const d=heroDog;
+    if(!d._init){d.root.position.set(player.x-2,0,player.z-1);d._init=true}
+    const fx=Math.sin(heading),fz=Math.cos(heading);
+    const tx=player.x-fx*1.7-fz*.95,tz=player.z-fz*1.7+fx*.95;
+    const dx=tx-d.root.position.x,dz=tz-d.root.position.z,dist=Math.hypot(dx,dz);
+    if(dist>.15){
+      const step=Math.min(dist,Math.max(.4,dt*11));
+      d.root.position.x+=dx/dist*step;d.root.position.z+=dz/dist*step;
+      d._step+=step*3.2;
+      d.root.rotation.y=Math.atan2(dx,dz);
+    }
+    d.root.position.y=terrainY(d.root.position.x,d.root.position.z);
+    const movingNow=dist>.4;
+    d.legs.forEach((leg,j)=>leg.rotation.x=movingNow?Math.sin(d._step+trot[j])*.55:0);
+    d.tail.rotation.z=Math.sin(t*(movingNow?9:5))*.4;
+    d.head.rotation.x=movingNow?.05:Math.sin(t*1.3)*.07;
+  }
+  // Village dog patrols the hamlet; cow grazes nearby
+  {
+    const d=villageDog;
+    d.root.visible=lifeVisible;
+    if(lifeVisible){
+      const [vx,vz]=villageTargets[chapter];
+      const a=t*.14;
+      const x=vx+Math.cos(a)*5.2,z=vz+Math.sin(a)*4.2;
+      d._step+=dt*7;
+      d.root.position.set(x,terrainY(x,z),z);
+      d.root.rotation.y=Math.atan2(-Math.sin(a)*5.2,Math.cos(a)*4.2);
+      d.legs.forEach((leg,j)=>leg.rotation.x=Math.sin(d._step+trot[j])*.5);
+      d.tail.rotation.z=Math.sin(t*7)*.45;
+    }
+    const c=villageCow;
+    c.root.visible=lifeVisible;
+    if(lifeVisible){
+      const [vx,vz]=villageTargets[chapter];
+      const x=vx-6.5,z=vz+4.5;
+      c.root.position.set(x,terrainY(x,z),z);
+      c.root.rotation.y=.7;
+      c.head.rotation.x=.55+.38*Math.sin(t*.45);
+      c.tail.rotation.z=Math.sin(t*1.7)*.3;
+    }
+  }
+}
 function animateCourtyard(t){
   riders.forEach((r,i)=>{
     const a=t*.075+i*Math.PI*2/3,rx=4.5,rz=6;
@@ -2697,6 +2861,7 @@ function animate(){
   }
   animateDust(battleTime,phase==='battle');
   animateCourtyard(t);
+  animateVillageLife(t);
   for(const r of [...riders,...roamers])r.root.visible=phase!=='battle';
   if(phase!=='battle'&&t-lastHoof>1.1&&riders.some(r=>r.root.position.distanceTo(player)<14)){
     sound.event('hoof');lastHoof=t;
