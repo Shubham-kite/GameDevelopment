@@ -116,10 +116,46 @@ function campPoint(ch,dx=0,dz=0){
 // Village threatened by raiders and the camp's alarm drum in each chapter.
 const villageTargets=[[-26,34],[46,28],[-20,-68]];
 const alarmPosts=[0,1,2].map(ch=>campPoint(ch,3.5,-2.5));
+// Procedural surface detail: tileable value-noise canvases used as PBR-style
+// detail maps (no external assets, keeps the static Pages deployment tiny).
+function noiseCanvas(size,lo,hi,cell){
+  const cv=document.createElement('canvas');cv.width=cv.height=size;
+  const g=cv.getContext('2d'),img=g.createImageData(size,size);
+  const gw=size/cell,grid=[];
+  for(let i=0;i<gw*gw;i++)grid.push(Math.random());
+  const at=(ix,iy)=>grid[(((iy%gw)+gw)%gw)*gw+(((ix%gw)+gw)%gw)];
+  for(let y=0;y<size;y++)for(let x=0;x<size;x++){
+    let gx=x/cell,gy=y/cell;
+    const ix=Math.floor(gx),iy=Math.floor(gy);
+    let fx=gx-ix,fy=gy-iy;fx=fx*fx*(3-2*fx);fy=fy*fy*(3-2*fy);
+    const a=at(ix,iy),b=at(ix+1,iy),c=at(ix,iy+1),d=at(ix+1,iy+1);
+    const n=(a+(b-a)*fx+(c-a)*fy+(a-b-c+d)*fx*fy)*.85+Math.random()*.15;
+    const v=Math.round((lo+(hi-lo)*n)*255),o=(y*size+x)*4;
+    img.data[o]=img.data[o+1]=img.data[o+2]=v;img.data[o+3]=255;
+  }
+  g.putImageData(img,0,0);
+  return cv;
+}
+function canvasTexture(canvas,rx=1,ry=1){
+  const t=new THREE.CanvasTexture(canvas);
+  t.wrapS=t.wrapT=THREE.RepeatWrapping;
+  t.colorSpace=THREE.SRGBColorSpace;
+  t.repeat.set(rx,ry);
+  t.anisotropy=4;
+  return t;
+}
+const detailCanvas=noiseCanvas(256,.82,1,16);
+const terrainCanvas=noiseCanvas(256,.62,1,32);
+let detailTex=null;
+function getDetailTex(){if(!detailTex)detailTex=canvasTexture(detailCanvas);return detailTex}
+const terrainTex=canvasTexture(terrainCanvas,170,170);
+const waterTex=canvasTexture(noiseCanvas(256,.5,.95,24),3,3);
+const waterMat=new THREE.MeshStandardMaterial({color:0x39655e,map:waterTex,roughness:.18,metalness:.05,transparent:true,opacity:.93});
+
 const mats = new Map();
 function mat(color, opts={}){
   const key=color+JSON.stringify(opts);
-  if(!mats.has(key))mats.set(key,new THREE.MeshStandardMaterial({color,roughness:.88,flatShading:true,...opts}));
+  if(!mats.has(key))mats.set(key,new THREE.MeshStandardMaterial({color,map:getDetailTex(),roughness:.88,flatShading:true,...opts}));
   return mats.get(key);
 }
 function mesh(parent,geo,color,x,y,z,opts={}){
@@ -178,6 +214,24 @@ sun.shadow.bias=-.0004;sun.shadow.normalBias=.05;scene.add(sun);
 scene.add(sun.target);
 const fill=new THREE.DirectionalLight(0xa6d6ff,.7);fill.position.set(30,20,-40);scene.add(fill);
 
+// Image-based lighting from a tiny generated sky gradient (no HDR download):
+// gives stone, water and metal believable ambient reflections.
+{
+  const envCanvas=document.createElement('canvas');envCanvas.width=512;envCanvas.height=256;
+  const eg=envCanvas.getContext('2d');
+  const grad=eg.createLinearGradient(0,0,0,256);
+  grad.addColorStop(0,'#7fa8c8');grad.addColorStop(.48,'#d9e4e2');grad.addColorStop(.55,'#f3d9ae');
+  grad.addColorStop(.62,'#8a7a58');grad.addColorStop(1,'#5d6b4a');
+  eg.fillStyle=grad;eg.fillRect(0,0,512,256);
+  const envTex=new THREE.CanvasTexture(envCanvas);
+  envTex.mapping=THREE.EquirectangularReflectionMapping;
+  envTex.colorSpace=THREE.SRGBColorSpace;
+  const pmrem=new THREE.PMREMGenerator(renderer);
+  scene.environment=pmrem.fromEquirectangular(envTex).texture;
+  if('environmentIntensity' in scene)scene.environmentIntensity=.45;
+  envTex.dispose();pmrem.dispose();
+}
+
 // Smooth rolling Sahyadri hills framing a flat playable plateau (Slow Roads feel).
 const landscape=new THREE.Group();scene.add(landscape);
 const smoothstep=(a,b,x)=>{const t=Math.max(0,Math.min(1,(x-a)/(b-a)));return t*t*(3-2*t)};
@@ -203,7 +257,7 @@ for(let i=0;i<pos.count;i++){
 }
 groundGeo.setAttribute('color',new THREE.Float32BufferAttribute(new Float32Array(pos.count*3),3));
 groundGeo.computeVertexNormals();
-const ground=new THREE.Mesh(groundGeo,new THREE.MeshStandardMaterial({vertexColors:true,roughness:1}));
+const ground=new THREE.Mesh(groundGeo,new THREE.MeshStandardMaterial({vertexColors:true,map:terrainTex,roughness:.96}));
 ground.receiveShadow=true;landscape.add(ground);
 const groundPalettes=[
   {low:0x5f8040,high:0x93a855,rock:0x7a7865,haze:0xc5c9b4},
@@ -601,8 +655,9 @@ function buildFort(ch){
     for(let i=0;i<5;i++)block(fort,-2+i*.55,0,-31,.6,2.8-i*.5,2,0x858473);
     const bank=mesh(fort,new THREE.CylinderGeometry(1,1,.25,20),0x77796b,8,.12,-27);
     bank.scale.set(4.8,1,6);
-    const lake=mesh(fort,new THREE.CylinderGeometry(1,1,.08,20),0x668c88,8,.28,-27);
-    lake.scale.set(4.4,1,5.5);
+    const lake=new THREE.Mesh(new THREE.CylinderGeometry(1,1,.08,20),waterMat);
+    lake.position.set(8,.28,-27);lake.scale.set(4.4,1,5.5);
+    lake.receiveShadow=true;fort.add(lake);
   }
   if(ch===2){
     // Sinhagad's steep basalt shoulders and water reservoirs.
@@ -2590,6 +2645,7 @@ function animate(){
     renderer.render(scene,camera);return;
   }
   wind.value=t;intro+=elapsed;
+  waterTex.offset.set((t*.015)%1,(t*.01)%1);
   updateRaid(Math.min(elapsed,.25),t);
   updateHubGame(performance.now());
   if(['march','travel','trainingActive','restActive'].includes(phase)){

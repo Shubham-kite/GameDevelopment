@@ -150,7 +150,9 @@ Rendering notes: instanced grass/trees/units, merged static batches, a 512–102
 map by device class, **dynamic resolution scaling** that trades pixel density to hold
 frame rate on weaker hardware, and a low cinematic follow camera with a warm grade and
 vignette (inspired by modern scenic drivers like Strada) plus a live distance-to-objective
-readout in the HUD.
+readout in the HUD. Surfaces use procedural canvas detail textures (terrain grain, stone
+grain, animated water) and image-based lighting from a generated sky gradient — no external
+HDR/texture downloads, so the game stays a single static folder for GitHub Pages and offline play.
 
 ## History note & credits
 
